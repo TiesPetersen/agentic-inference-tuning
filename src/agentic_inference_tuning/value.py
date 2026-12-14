@@ -28,8 +28,11 @@ MAX_QUALITY_LOSS = 0.05      # at most 5 points below the reference
 @cache
 def reference() -> dict[str, dict]:
     """The default config's record of each question, by question id."""
-    with Path("runs", REFERENCE_RUN, "requests.jsonl").open() as f:
-        records = [json.loads(line) for line in f if line.strip()]
+    # The main reference, plus reference runs for other question sets (runs/ref-*).
+    records = []
+    for path in [Path("runs", REFERENCE_RUN, "requests.jsonl"), *Path("runs").glob("ref-*/requests.jsonl")]:
+        with path.open() as f:
+            records += [json.loads(line) for line in f if line.strip()]
     return {r["id"]: r for r in records if not r["error"]}
 
 

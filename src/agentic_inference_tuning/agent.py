@@ -124,6 +124,10 @@ def main() -> None:
     parser.add_argument("--interval", type=float, default=60, help="seconds between wake-ups")
     parser.add_argument("--model", default="sonnet")
     parser.add_argument("--scale", type=float, default=1.0, help="passed on to the traffic")
+    parser.add_argument("--scenario", default="day", help="passed on to the traffic")
+    parser.add_argument("--seed", type=int, default=7, help="passed on to the traffic")
+    parser.add_argument("--start", action="append", default=[], metavar="KNOB=VALUE",
+                        help="start config, changes from the default")
     args = parser.parse_args()
 
     run_dir = Path("runs", args.run)
@@ -132,11 +136,13 @@ def main() -> None:
     run_dir.mkdir(parents=True)
 
     print("starting the server with the default config ...")
-    print(json.dumps(controller.apply(run_dir, controller.DEFAULT, "start of the day")))
+    start = {**controller.DEFAULT, **{k: controller.parse_value(v) for k, v in
+                                      (item.split("=", 1) for item in args.start)}}
+    print(json.dumps(controller.apply(run_dir, start, "start of the day")))
 
     traffic = subprocess.Popen(
         [sys.executable, "-m", "agentic_inference_tuning.traffic", "--run", args.run,
-         "--scale", str(args.scale)],
+         "--scale", str(args.scale), "--scenario", args.scenario, "--seed", str(args.seed)],
         stdout=(run_dir / "traffic.log").open("w"), stderr=subprocess.STDOUT)
     started = time.time()
     workdir = tempfile.mkdtemp(prefix="agent-")  # empty folder: nothing to read
