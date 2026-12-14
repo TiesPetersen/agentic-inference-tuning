@@ -7,6 +7,7 @@ needle: long generated documents with one hidden access code, checked by the cod
 import argparse
 import json
 import random
+import re
 from pathlib import Path
 
 import httpx
@@ -98,6 +99,23 @@ def build_needle(n: int, seed: int, words: int) -> list[dict]:
     return questions
 
 
+def build_longchat(n: int, seed: int, examples: int) -> list[dict]:
+    """Math questions behind a long shared prompt of worked examples (about 6,000 tokens),
+    like a customer whose app sends a long system prompt with every request."""
+    url = GSM8K_URL.replace("test.jsonl", "train.jsonl")
+    rows = [json.loads(line) for line in httpx.get(url, timeout=30).text.splitlines() if line]
+    random.Random(seed).shuffle(rows)
+    shots = []
+    for row in rows[:examples]:
+        steps, answer = row["answer"].split("####")
+        steps = re.sub(r"<<.*?>>", "", steps).strip()
+        shots.append(f"Problem: {row['question']}\n{steps}\nAnswer: {answer.strip()}")
+    prefix = "Solved examples:\n\n" + "\n\n".join(shots) + "\n\nNow solve this problem.\n"
+    return [{"id": q["id"].replace("math", "long"), "kind": "longchat",
+             "prompt": prefix + "Problem: " + q["prompt"], "answer": q["answer"]}
+            for q in build_math(n, seed)]
+
+
 def write_jsonl(path: Path, rows: list[dict]) -> None:
     with path.open("w") as f:
         for row in rows:
@@ -111,7 +129,12 @@ def main() -> None:
     parser.add_argument("--needle", type=int, default=100, help="number of needle documents")
     parser.add_argument("--words", type=int, default=3000, help="filler words per document")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--longchat-only", action="store_true")
+    parser.add_argument("--examples", type=int, default=40)
     args = parser.parse_args()
+    if args.longchat_only:
+        write_jsonl(DATA_DIR / "longchat.jsonl", build_longchat(args.math, args.seed, args.examples))
+        return
 
     DATA_DIR.mkdir(exist_ok=True)
     write_jsonl(DATA_DIR / "math.jsonl", build_math(args.math, args.seed))

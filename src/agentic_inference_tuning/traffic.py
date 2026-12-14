@@ -19,6 +19,7 @@ class Phase:
     minutes: float
     math_per_min: float    # short requests per minute
     needle_per_min: float  # long requests per minute
+    long_per_min: float = 0  # chat with a long shared prompt, per minute
 
 
 DAY = [
@@ -35,6 +36,7 @@ SCENARIOS = {
     "flip": [Phase("one-user", 6, 3, 0), Phase("busy", 6, 20, 0)],
     "crash": [Phase("chat", 4, 10, 0), Phase("chat+documents", 6, 10, 1)],
     "steady": [Phase("steady", 16, 16, 0.7)],
+    "longchat": [Phase("long-chat", 12, 0, 0, 16)],
 }
 
 
@@ -47,12 +49,15 @@ def build_schedule(phases: list[Phase], scale: float, seed: int) -> list[dict]:
     """Make the full list of (time, phase, question). Same seed gives the same day."""
     rng = random.Random(seed)
     questions = {"math": load("math.jsonl"), "needle": load("needle.jsonl")}
-    used = {"math": 0, "needle": 0}
+    if Path("data", "longchat.jsonl").exists():
+        questions["longchat"] = load("longchat.jsonl")
+    used = {kind: 0 for kind in questions}
     schedule = []
     phase_start = 0.0
     for phase in phases:
         length = phase.minutes * 60 * scale
-        for kind, per_min in (("math", phase.math_per_min), ("needle", phase.needle_per_min)):
+        for kind, per_min in (("math", phase.math_per_min), ("needle", phase.needle_per_min),
+                              ("longchat", phase.long_per_min)):
             if per_min <= 0:
                 continue
             rate = per_min / 60  # requests per second

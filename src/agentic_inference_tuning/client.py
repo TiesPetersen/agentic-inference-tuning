@@ -13,7 +13,8 @@ SYSTEM_PROMPTS = {
     "math": "Solve the problem with brief steps. End with a final line in the form: Answer: <number>",
     "needle": "You answer questions about documents. Reply with the number only.",
 }
-MAX_TOKENS = {"math": 256, "needle": 16}
+SYSTEM_PROMPTS["longchat"] = SYSTEM_PROMPTS["math"]
+MAX_TOKENS = {"math": 256, "needle": 16, "longchat": 256}
 
 
 RETRY_SECONDS = 120  # how long a request keeps trying while the server restarts
