@@ -7,8 +7,8 @@ read the prompt, then write the answer. A correct answer that is as fast as that
 is worth 1. Twice as slow is worth 0.5. Wrong or failed answers are worth 0.
 """
 
-READING_SPEED = 183.0  # prompt tokens per second, empty default server (see README)
-WRITING_SPEED = 21.0   # output tokens per second, empty default server (see README)
+READING_SPEED = 187.7  # prompt tokens per second, empty default server (see README)
+WRITING_SPEED = 21.4   # output tokens per second, empty default server (see README)
 
 
 def unavoidable_time(r: dict) -> float:
