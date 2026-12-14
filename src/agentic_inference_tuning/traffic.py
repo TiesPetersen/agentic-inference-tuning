@@ -1,0 +1,116 @@
+"""Replay a day of traffic: phases with arrival rates, sent open-loop."""
+
+import argparse
+import asyncio
+import json
+import random
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import httpx
+
+from agentic_inference_tuning.client import send
+
+
+@dataclass(frozen=True)
+class Phase:
+    name: str
+    minutes: float
+    math_per_min: float    # short requests per minute
+    needle_per_min: float  # long requests per minute
+
+
+DAY = [
+    Phase("quiet", 5, 6, 0),
+    Phase("busy", 5, 24, 0),
+    Phase("long-burst", 5, 10, 3),
+    Phase("quiet-again", 5, 6, 0),
+]
+
+
+def load(name: str) -> list[dict]:
+    with Path("data", name).open() as f:
+        return [json.loads(line) for line in f]
+
+
+def build_schedule(phases: list[Phase], scale: float, seed: int) -> list[dict]:
+    """Make the full list of (time, phase, question). Same seed gives the same day."""
+    rng = random.Random(seed)
+    questions = {"math": load("math.jsonl"), "needle": load("needle.jsonl")}
+    used = {"math": 0, "needle": 0}
+    schedule = []
+    phase_start = 0.0
+    for phase in phases:
+        length = phase.minutes * 60 * scale
+        for kind, per_min in (("math", phase.math_per_min), ("needle", phase.needle_per_min)):
+            if per_min <= 0:
+                continue
+            rate = per_min / 60  # requests per second
+            # Poisson arrivals: the gap to the next request is exponentially distributed.
+            t = phase_start + rng.expovariate(rate)
+            while t < phase_start + length:
+                question = questions[kind][used[kind] % len(questions[kind])]
+                used[kind] += 1
+                schedule.append({"at": round(t, 3), "phase": phase.name, "question": question})
+                t += rng.expovariate(rate)
+        phase_start += length
+    schedule.sort(key=lambda item: item["at"])
+    return schedule
+
+
+async def replay(schedule: list[dict], base_url: str, run_dir: Path) -> None:
+    """Send each request at its scheduled time, without waiting for earlier ones."""
+    t0 = time.time()
+    limits = httpx.Limits(max_connections=200, max_keepalive_connections=200)
+    with (run_dir / "requests.jsonl").open("a") as out:
+        async with httpx.AsyncClient(limits=limits) as client:
+
+            async def one(item: dict) -> None:
+                r = await send(client, base_url, item["question"])
+                r.update(phase=item["phase"], scheduled=item["at"], t=round(r["start"] - t0, 3))
+                out.write(json.dumps(r) + "\n")
+                out.flush()  # the agent reads this file while the run is going
+                status = f"ERROR {r['error'][:60]}" if r["error"] else f"correct={r['correct']}"
+                print(f"{r['t']:7.1f}s {r['phase']:11} {r['id']:11} "
+                      f"ttft={r['ttft']} latency={r['latency']} {status}", flush=True)
+
+            tasks = []
+            for item in schedule:
+                delay = t0 + item["at"] - time.time()
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                tasks.append(asyncio.create_task(one(item)))
+            await asyncio.gather(*tasks)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", required=True, help="name of the run folder under runs/")
+    parser.add_argument("--base-url", default="http://localhost:8080")
+    parser.add_argument("--scale", type=float, default=1.0,
+                        help="shrink phase lengths for quick tests, for example 0.2")
+    parser.add_argument("--seed", type=int, default=7)
+    args = parser.parse_args()
+
+    run_dir = Path("runs", args.run)
+    run_dir.mkdir(parents=True, exist_ok=False)  # never mix two runs in one folder
+
+    schedule = build_schedule(DAY, args.scale, args.seed)
+    print(f"{len(schedule)} requests scheduled")
+
+    # For the viewer only. The agent must not read this file.
+    meta = {"run": args.run, "started": time.time(), "scale": args.scale,
+            "seed": args.seed, "phases": []}
+    start = 0.0
+    for phase in DAY:
+        length = phase.minutes * 60 * args.scale
+        meta["phases"].append({**asdict(phase), "start": start, "end": start + length})
+        start += length
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
+
+    asyncio.run(replay(schedule, args.base_url, run_dir))
+
+
+if __name__ == "__main__":
+    main()
