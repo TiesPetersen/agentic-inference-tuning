@@ -25,7 +25,7 @@ DAY = [
     Phase("quiet", 5, 6, 0),
     Phase("busy", 5, 20, 0),
     Phase("long-burst", 5, 8, 1),
-    Phase("quiet-again", 5, 6, 0),
+    Phase("quiet-again", 5, 6, 1),
 ]
 
 

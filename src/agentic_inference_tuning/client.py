@@ -16,8 +16,61 @@ SYSTEM_PROMPTS = {
 MAX_TOKENS = {"math": 256, "needle": 16}
 
 
+RETRY_SECONDS = 120  # how long a request keeps trying while the server restarts
+
+
+async def _attempt(client: httpx.AsyncClient, base_url: str, payload: dict, t0: float) -> dict:
+    """One try. Returns the error (or None), whether a retry makes sense, and the answer."""
+    out = {"error": None, "retry": False, "first": None, "parts": [], "usage": {}}
+    try:
+        async with client.stream("POST", f"{base_url}/v1/chat/completions",
+                                 json=payload, timeout=600) as response:
+            if response.status_code != 200:
+                body = (await response.aread()).decode(errors="replace")
+                out["error"] = f"HTTP {response.status_code}: {body[:300]}"
+                out["retry"] = response.status_code == 503  # server is still loading
+                return out
+            # The server sends lines like "data: {...}" and ends with "data: [DONE]".
+            async for line in response.aiter_lines():
+                if line.startswith("error:"):
+                    out["error"] = "stream error: " + line[len("error:"):].strip()[:300]
+                    out["retry"] = "503" in line  # server is shutting down
+                    break
+                if not line.startswith("data: "):
+                    continue
+                data = line[len("data: "):]
+                if data == "[DONE]":
+                    break
+                chunk = json.loads(data)
+                if "error" in chunk:
+                    out["error"] = "stream error: " + json.dumps(chunk["error"])[:300]
+                    out["retry"] = chunk["error"].get("code") == 503  # server is shutting down
+                    break
+                if chunk.get("usage"):
+                    out["usage"] = chunk["usage"]
+                for choice in chunk.get("choices", []):
+                    delta = choice.get("delta", {}).get("content")
+                    if delta:
+                        if out["first"] is None:
+                            out["first"] = time.perf_counter()
+                        out["parts"].append(delta)
+    except httpx.TransportError as exc:
+        # The connection failed or was cut: the server is down or restarting.
+        out["error"] = f"{type(exc).__name__}: {exc}"
+        out["retry"] = True
+    except httpx.HTTPError as exc:
+        out["error"] = f"{type(exc).__name__}: {exc}"
+    if out["error"] is None and not out["parts"]:
+        out["error"] = "empty response"
+    return out
+
+
 async def send(client: httpx.AsyncClient, base_url: str, question: dict) -> dict:
-    """Send one question with streaming. Return a record with timings and correctness."""
+    """Send one question with streaming. Return a record with timings and correctness.
+
+    Like a gateway, it retries while the server restarts (up to RETRY_SECONDS).
+    All timings count from the first try, so the wait still counts as slowness.
+    """
     kind = question["kind"]
     payload = {
         "messages": [
@@ -30,54 +83,26 @@ async def send(client: httpx.AsyncClient, base_url: str, question: dict) -> dict
         "stream_options": {"include_usage": True},  # token counts in the last piece
         "chat_template_kwargs": {"enable_thinking": False},  # Qwen3: no thinking
     }
-    record = {"id": question["id"], "kind": kind, "start": time.time(), "error": None}
+    record = {"id": question["id"], "kind": kind, "start": time.time()}
     t0 = time.perf_counter()
-    first = None
-    parts = []
-    usage = {}
+    retries = 0
+    while True:
+        out = await _attempt(client, base_url, payload, t0)
+        if not out["retry"] or time.perf_counter() - t0 > RETRY_SECONDS:
+            break
+        retries += 1
+        await asyncio.sleep(0.5)
 
-    try:
-        async with client.stream("POST", f"{base_url}/v1/chat/completions",
-                                 json=payload, timeout=600) as response:
-            if response.status_code != 200:
-                body = (await response.aread()).decode(errors="replace")
-                record["error"] = f"HTTP {response.status_code}: {body[:300]}"
-            else:
-                # The server sends lines like "data: {...}" and ends with "data: [DONE]".
-                async for line in response.aiter_lines():
-                    if line.startswith("error:"):
-                        record["error"] = "stream error: " + line[len("error:"):].strip()[:300]
-                        break
-                    if not line.startswith("data: "):
-                        continue
-                    data = line[len("data: "):]
-                    if data == "[DONE]":
-                        break
-                    chunk = json.loads(data)
-                    if "error" in chunk:
-                        record["error"] = "stream error: " + json.dumps(chunk["error"])[:300]
-                        break
-                    if chunk.get("usage"):
-                        usage = chunk["usage"]
-                    for choice in chunk.get("choices", []):
-                        delta = choice.get("delta", {}).get("content")
-                        if delta:
-                            if first is None:
-                                first = time.perf_counter()
-                            parts.append(delta)
-    except httpx.HTTPError as exc:
-        record["error"] = f"{type(exc).__name__}: {exc}"
-
-    if record["error"] is None and not parts:
-        record["error"] = "empty response"
     end = time.perf_counter()
-    text = "".join(parts)
+    text = "".join(out["parts"])
     record.update(
-        ttft=None if first is None else round(first - t0, 3),
+        error=out["error"],
+        retries=retries,
+        ttft=None if out["first"] is None else round(out["first"] - t0, 3),
         latency=round(end - t0, 3),
-        prompt_tokens=usage.get("prompt_tokens"),
-        output_tokens=usage.get("completion_tokens"),
-        correct=record["error"] is None and is_correct(question["answer"], text),
+        prompt_tokens=out["usage"].get("prompt_tokens"),
+        output_tokens=out["usage"].get("completion_tokens"),
+        correct=out["error"] is None and is_correct(question["answer"], text),
         text=text,
     )
     return record
