@@ -28,6 +28,15 @@ DAY = [
     Phase("quiet-again", 5, 6, 1),
 ]
 
+# Small scenarios for the proofs: each isolates one effect.
+SCENARIOS = {
+    "day": DAY,
+    "swap": [Phase("chat", 6, 20, 0), Phase("documents", 6, 0, 1.5)],
+    "flip": [Phase("one-user", 6, 3, 0), Phase("busy", 6, 20, 0)],
+    "crash": [Phase("chat", 4, 10, 0), Phase("chat+documents", 6, 10, 1)],
+    "steady": [Phase("steady", 16, 16, 0.7)],
+}
+
 
 def load(name: str) -> list[dict]:
     with Path("data", name).open() as f:
@@ -91,21 +100,23 @@ def main() -> None:
     parser.add_argument("--scale", type=float, default=1.0,
                         help="shrink phase lengths for quick tests, for example 0.2")
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--scenario", default="day", choices=sorted(SCENARIOS))
     args = parser.parse_args()
+    phases = SCENARIOS[args.scenario]
 
     run_dir = Path("runs", args.run)
     run_dir.mkdir(parents=True, exist_ok=True)
     if (run_dir / "requests.jsonl").exists():
         raise SystemExit(f"{run_dir} already has traffic; never mix two runs in one folder")
 
-    schedule = build_schedule(DAY, args.scale, args.seed)
+    schedule = build_schedule(phases, args.scale, args.seed)
     print(f"{len(schedule)} requests scheduled")
 
     # For the viewer only. The agent must not read this file.
-    meta = {"run": args.run, "started": time.time(), "scale": args.scale,
-            "seed": args.seed, "phases": []}
+    meta = {"run": args.run, "scenario": args.scenario, "started": time.time(),
+            "scale": args.scale, "seed": args.seed, "phases": []}
     start = 0.0
-    for phase in DAY:
+    for phase in phases:
         length = phase.minutes * 60 * args.scale
         meta["phases"].append({**asdict(phase), "start": start, "end": start + length})
         start += length
