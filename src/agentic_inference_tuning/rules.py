@@ -57,8 +57,9 @@ def main() -> None:
     while traffic.poll() is None:
         time.sleep(args.every)
         now = time.time()
-        records = [r for r in recent(load_records(run_dir), args.every * 2, now)
-                   if r["start"] > last_change]
+        # Requests that finished in the last 30 s; the cooldown (60 s) keeps old errors
+        # from triggering a second change.
+        records = recent(load_records(run_dir), args.every * 2, now)
         server = server_state(BASE_URL)
         config = controller.load_state(run_dir)["current"]
         errors = [r["error"] for r in records if r["error"]]
