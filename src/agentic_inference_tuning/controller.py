@@ -34,6 +34,14 @@ ALLOWED = {
     "prompt_cache": [True, False],
 }
 
+# A scenario may limit which knobs can change, to isolate one effect (env KNOBS=a,b).
+KNOBS = [k for k in os.environ.get("KNOBS", "").split(",") if k] or None
+
+
+def allowed() -> dict:
+    return {k: v for k, v in ALLOWED.items() if KNOBS is None or k in KNOBS}
+
+
 DEFAULT = {
     "slots": 4,
     "context_per_slot": 8192,
@@ -158,6 +166,13 @@ def check_server(timeout: float = 180) -> str | None:
 
 def apply(run_dir: Path, changes: dict, reason: str) -> dict:
     state = load_state(run_dir)
+    locked = [k for k in changes if state["current"] and k not in allowed()
+              and changes[k] != state["current"].get(k)]
+    if locked:
+        problems = [f"knob {k} cannot be changed in this setup" for k in locked]
+        log_event(run_dir, {"action": "rejected", "config": changes, "reason": reason,
+                            "problems": problems})
+        return {"result": "rejected", "problems": problems}
     config = {**(state["current"] or DEFAULT), **changes}
     problems = validate(config)
     if problems:
@@ -214,7 +229,7 @@ def show(run_dir: Path) -> dict:
     path = run_dir / "changes.jsonl"
     history = [json.loads(line) for line in path.open()] if path.exists() else []
     return {"current": state["current"], "last_good": state["last_good"],
-            "allowed": ALLOWED, "history": history[-10:]}
+            "allowed": allowed(), "history": history[-10:]}
 
 
 def logs(run_dir: Path, lines: int, grep: str | None) -> str:
