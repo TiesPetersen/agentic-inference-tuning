@@ -23,3 +23,7 @@ compared with the default settings and a plain optimizer.
    - **The score** is the sum over requests of correct × (unavoidable time ÷ actual time).
      Unavoidable time comes from two speeds measured once on an empty default
      server: reading (prompt tokens/s) and writing (output tokens/s).
+   - **The model is fixed** (Qwen3-4B Q4_K_M): the customer's choice, not an operations knob.
+   - **The quality rule:** compared with the default config on the same questions
+     (run `default-1`), correctness may drop at most 5 points over a 5-minute window.
+     In production this would be a fixed test set or a canary check.
