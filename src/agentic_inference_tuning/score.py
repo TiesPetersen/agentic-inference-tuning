@@ -1,4 +1,4 @@
-"""Score finished runs: the sum of the value of all requests, in total and per phase.
+"""Score finished runs: useful work delivered (see value.py), in total and per phase.
 
 Phases are hidden from the agent, so this file is for analysis only.
 """
@@ -7,7 +7,8 @@ import argparse
 import json
 from pathlib import Path
 
-from agentic_inference_tuning.value import MAX_QUALITY_LOSS, quality_loss, speed_factor, value
+from agentic_inference_tuning.value import (MAX_QUALITY_LOSS, quality_loss, speed_factor, work,
+                                            work_share)
 
 
 def load(run: str) -> list[dict]:
@@ -19,7 +20,8 @@ def row(records: list[dict]) -> dict:
     factors = [f for f in map(speed_factor, records) if f is not None]
     return {
         "requests": len(records),
-        "score": round(sum(map(value, records)), 1),
+        "work": round(sum(map(work, records))),
+        "share": work_share(records),
         "quality": round(sum(r["correct"] for r in records) / len(records), 2),
         "speed": round(sum(factors) / len(factors), 2) if factors else 0.0,
         "errors": sum(1 for r in records if r["error"]),
@@ -28,7 +30,8 @@ def row(records: list[dict]) -> dict:
 
 
 def show(name: str, p: dict) -> str:
-    return (f"{name:12} score {p['score']:6.1f} of {p['requests']:3}   "
+    return (f"{name:12} work {p['work']:4} s = {p['share']:.1%} of possible   "
+            f"requests {p['requests']:3}   "
             f"quality {p['quality']:.2f}   speed {p['speed']:.2f}   errors {p['errors']:2}   "
             f"quality loss {p['loss'] if p['loss'] is not None else '-'}")
 

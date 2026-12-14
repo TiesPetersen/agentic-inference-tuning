@@ -14,7 +14,8 @@ from pathlib import Path
 import httpx
 
 from agentic_inference_tuning.value import (MAX_QUALITY_LOSS, READING_SPEED, WRITING_SPEED,
-                                            quality_loss, speed_factor, value)
+                                            quality_loss, speed_factor, value, work,
+                                            work_share)
 
 
 def load_records(run_dir: Path) -> list[dict]:
@@ -44,7 +45,7 @@ def summarize(records: list[dict], seconds: float) -> dict:
         "requests": len(records),
         "errors": len(records) - len(ok),
         "error_examples": sorted({r["error"][:120] for r in records if r["error"]})[:3],
-        "value_per_request": round(sum(map(value, records)) / len(records), 3),
+        "work_share": work_share(records),
         "quality": round(sum(r["correct"] for r in records) / len(records), 3),
         "quality_loss_vs_reference": quality_loss(records),
         "speed_factor_mean": round(sum(factors) / len(factors), 3) if factors else None,
@@ -100,6 +101,7 @@ def request_table(records: list[dict], n: int, now: float) -> list[dict]:
         "correct": r["correct"],
         "speed_factor": speed_factor(r),
         "value": value(r),
+        "work_s": round(work(r), 2),
         "error": r["error"][:120] if r["error"] else None,
     } for r in last]
 
@@ -115,7 +117,7 @@ def main() -> None:
     records = load_records(Path("runs", args.run))
     now = time.time()
     status = {
-        "goal": "maximize value: correct x (unavoidable time / actual time)",
+        "goal": "maximize work_share: useful work delivered / most work possible",
         "quality_rule": f"quality_loss_vs_reference <= {MAX_QUALITY_LOSS} over a 300 s window",
         "reference_speeds_tok_s": {"reading": READING_SPEED, "writing": WRITING_SPEED},
         "window_seconds": args.window,

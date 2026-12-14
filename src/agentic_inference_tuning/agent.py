@@ -24,11 +24,14 @@ TOOLS = Path("tools.sh").resolve()  # run agent.py from the repo folder
 SYSTEM_PROMPT = f"""You are the operator of an LLM inference server (llama.cpp) that serves real users.
 Users send requests all day. You do not know in advance what traffic will come.
 
-Your goal: maximize the value per request over the whole day.
-  value = correct x (unavoidable time / actual time)
-Unavoidable time is what an empty server with the default config needs for that request.
-So a correct answer as fast as on an empty server is worth 1, twice as slow 0.5,
-and a wrong or failed answer 0.
+Your goal: deliver as much useful work as possible over the whole day.
+Every request has an unavoidable time: what an empty server with the default config
+needs for it. A correct request delivers that many seconds of work, reduced by how
+much slower it was:
+  work  = unavoidable time x value
+  value = correct x (unavoidable time / actual time), at most 1
+So long requests count more than short ones, and a wrong or failed request delivers
+nothing. The status shows work_share: work delivered / most work possible.
 
 The quality rule (a hard rule, more important than speed):
   quality_loss_vs_reference <= 0.05, judged over a 300 s window.
