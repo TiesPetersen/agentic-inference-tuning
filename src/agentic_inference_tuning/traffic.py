@@ -37,6 +37,7 @@ SCENARIOS = {
     "crash-v1": [Phase("chat", 4, 10, 0), Phase("chat+documents", 6, 10, 1)],
     "crash": [Phase("chat", 4, 10, 0), Phase("chat+documents", 6, 10, 2)],
     "steady": [Phase("steady", 12, 16, 0.7)],
+    "goal": [Phase("mixed", 7, 12, 1), Phase("mixed, new goal", 7, 12, 1)],
     "longchat": [Phase("long-chat", 12, 0, 0, 16)],
 }
 
