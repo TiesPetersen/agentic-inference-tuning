@@ -94,7 +94,9 @@ def main() -> None:
     args = parser.parse_args()
 
     run_dir = Path("runs", args.run)
-    run_dir.mkdir(parents=True, exist_ok=False)  # never mix two runs in one folder
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if (run_dir / "requests.jsonl").exists():
+        raise SystemExit(f"{run_dir} already has traffic; never mix two runs in one folder")
 
     schedule = build_schedule(DAY, args.scale, args.seed)
     print(f"{len(schedule)} requests scheduled")

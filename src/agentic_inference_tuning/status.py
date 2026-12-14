@@ -2,7 +2,8 @@
 
 Design rule: the agent only sees what a real operator would see.
 No request types, ids or phase names.
-Simplification: the agent sees whether each request was correct (see README).
+Simplification: the agent sees whether each request was correct, and the quality
+loss against the default config on the same questions (see README).
 """
 
 import argparse
@@ -12,7 +13,8 @@ from pathlib import Path
 
 import httpx
 
-from agentic_inference_tuning.value import READING_SPEED, WRITING_SPEED, speed_factor, value
+from agentic_inference_tuning.value import (MAX_QUALITY_LOSS, READING_SPEED, WRITING_SPEED,
+                                            quality_loss, speed_factor, value)
 
 
 def load_records(run_dir: Path) -> list[dict]:
@@ -44,6 +46,7 @@ def summarize(records: list[dict], seconds: float) -> dict:
         "error_examples": sorted({r["error"][:120] for r in records if r["error"]})[:3],
         "value_per_request": round(sum(map(value, records)) / len(records), 3),
         "quality": round(sum(r["correct"] for r in records) / len(records), 3),
+        "quality_loss_vs_reference": quality_loss(records),
         "speed_factor_mean": round(sum(factors) / len(factors), 3) if factors else None,
         "speed_factor_p5": percentile(factors, 0.05),
         "ttft_p50": percentile([r["ttft"] for r in ok], 0.50),
@@ -113,6 +116,7 @@ def main() -> None:
     now = time.time()
     status = {
         "goal": "maximize value: correct x (unavoidable time / actual time)",
+        "quality_rule": f"quality_loss_vs_reference <= {MAX_QUALITY_LOSS} over a 300 s window",
         "reference_speeds_tok_s": {"reading": READING_SPEED, "writing": WRITING_SPEED},
         "window_seconds": args.window,
         "finished_requests": summarize(recent(records, args.window, now), args.window),
