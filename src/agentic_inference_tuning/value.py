@@ -21,7 +21,7 @@ from pathlib import Path
 
 READING_SPEED = 187.7  # prompt tokens per second, empty default server (see README)
 WRITING_SPEED = 21.4   # output tokens per second, empty default server (see README)
-REFERENCE_RUN = "default-1"  # the default config on the same traffic (see README)
+REFERENCE_RUN = "default-2"  # the default config on the same traffic (see README)
 MAX_QUALITY_LOSS = 0.05      # at most 5 points below the reference
 
 
