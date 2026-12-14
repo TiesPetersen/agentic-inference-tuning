@@ -18,3 +18,8 @@ compared with the default settings and a plain optimizer.
    - **The traffic is replayed** from a fixed seed, so every method gets the same day.
    - **Temperature 0**, so answers repeat between runs.
    - **One machine** (an M1 Mac Mini) stands in for a GPU server.
+   - **The agent sees per-request correctness.** In production this would be a
+     sampled grader; here every request is graded.
+   - **The score** is the sum over requests of correct × (unavoidable time ÷ actual time).
+     Unavoidable time comes from two speeds measured once on an empty default
+     server: reading (prompt tokens/s) and writing (output tokens/s).
