@@ -34,8 +34,9 @@ SCENARIOS = {
     "day": DAY,
     "swap": [Phase("chat", 6, 20, 0), Phase("documents", 6, 0, 1.5)],
     "flip": [Phase("one-user", 6, 3, 0), Phase("busy", 6, 20, 0)],
-    "crash": [Phase("chat", 4, 10, 0), Phase("chat+documents", 6, 10, 1)],
-    "steady": [Phase("steady", 16, 16, 0.7)],
+    "crash-v1": [Phase("chat", 4, 10, 0), Phase("chat+documents", 6, 10, 1)],
+    "crash": [Phase("chat", 4, 10, 0), Phase("chat+documents", 6, 10, 2)],
+    "steady": [Phase("steady", 12, 16, 0.7)],
     "longchat": [Phase("long-chat", 12, 0, 0, 16)],
 }
 
