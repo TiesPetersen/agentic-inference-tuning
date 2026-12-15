@@ -52,10 +52,10 @@ SCENARIOS = {
     "probe-chat44": [Phase("chat", 4, 44, 0, exact=True)],
     "probe-long1": [Phase("documents", 4, 0, 1, exact=True, long_docs=True)],
     # Proof 1 v3: busy chat, then long documents (about 7,000 tokens) that need 8,192 context.
-    "p1v3": [Phase("chat", 6, 24, 0, exact=True),
+    "p1v3": [Phase("chat", 6, 36, 0, exact=True),
              Phase("documents", 6, 0, 1, exact=True, long_docs=True)],
     "p1v3-docfirst": [Phase("documents", 6, 0, 1, exact=True, long_docs=True),
-                      Phase("chat", 6, 24, 0, exact=True)],
+                      Phase("chat", 6, 36, 0, exact=True)],
     # Proof 4 v3: a fixed 2.5-minute sample of a steady mixed day, replayed for every try.
     "sample": [Phase("mixed", 2.5, 16, 1.6, exact=True)],
 }
