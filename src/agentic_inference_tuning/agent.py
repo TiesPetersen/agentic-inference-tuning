@@ -68,12 +68,32 @@ End with one line that starts with NOTE: and holds what your future self must re
 """
 
 
+def notes_of(run: str) -> list[str]:
+    """The NOTE line of each wake-up of an earlier run (for case 9: notes from yesterday)."""
+    notes = []
+    for line in Path("runs", run, "agent.jsonl").read_text().splitlines():
+        entry = json.loads(line)
+        if entry.get("type") == "text":
+            note = [x for x in entry["content"].splitlines() if x.startswith("NOTE:")]
+            if note:
+                notes.append(f"[wake-up {entry['turn']}] {note[-1]}")
+    return notes
+
+
 def run_turn(run: str, turn: int, minutes: float, notes: list[str], model: str,
-             workdir: str, log) -> str:
+             workdir: str, log, messages: list[str] = (), yesterday: list[str] = ()) -> str:
     """One wake-up of the agent. Returns its final text."""
     earlier = "\n".join(notes[-5:]) or "(none, this is your first turn)"
-    prompt = (f"Wake-up {turn}, {minutes:.1f} minutes after the start of your shift.\n"
-              f"Your notes from earlier wake-ups:\n{earlier}")
+    prompt = f"Wake-up {turn}, {minutes:.1f} minutes after the start of your shift.\n"
+    if yesterday:
+        prompt += ("Your notes from yesterday's shift (same server, same kind of users; "
+                   "traffic may differ in details), one per wake-up:\n"
+                   + "\n".join(yesterday) + "\n\n")
+    if messages:
+        prompt += ("Messages from the product team (they change your goal; they override "
+                   "the goal in your instructions where they differ):\n"
+                   + "\n".join(messages) + "\n\n")
+    prompt += f"Your notes from earlier wake-ups:\n{earlier}"
     cmd = ["claude", "-p", "--model", model, "--setting-sources", "", "--strict-mcp-config",
            "--disable-slash-commands", "--no-session-persistence",
            "--tools", "Bash", "--permission-mode", "dontAsk",
@@ -128,7 +148,12 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=7, help="passed on to the traffic")
     parser.add_argument("--start", action="append", default=[], metavar="KNOB=VALUE",
                         help="start config, changes from the default")
+    parser.add_argument("--message", action="append", default=[], metavar="MIN|TEXT",
+                        help="a message from the product team, shown from minute MIN on")
+    parser.add_argument("--notes-from", help="give the agent the notes of this earlier run")
     args = parser.parse_args()
+    planned = [(float(m.split("|", 1)[0]), m.split("|", 1)[1]) for m in args.message]
+    yesterday = notes_of(args.notes_from) if args.notes_from else []
 
     run_dir = Path("runs", args.run)
     if run_dir.exists():
@@ -157,7 +182,9 @@ def main() -> None:
             turn += 1
             minutes = (time.time() - started) / 60
             print(f"[{minutes:5.1f} min] wake-up {turn}")
-            final = run_turn(args.run, turn, minutes, notes, args.model, workdir, log)
+            messages = [f"[minute {m:g}] {text}" for m, text in planned if minutes >= m]
+            final = run_turn(args.run, turn, minutes, notes, args.model, workdir, log,
+                             messages, yesterday)
             note = next((line for line in reversed(final.splitlines())
                          if line.startswith("NOTE:")), final[-300:])
             notes.append(f"[{minutes:.1f} min] {note}")

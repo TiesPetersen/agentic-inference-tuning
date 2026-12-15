@@ -20,6 +20,7 @@ class Phase:
     math_per_min: float    # short requests per minute
     needle_per_min: float  # long requests per minute
     long_per_min: float = 0  # chat with a long shared prompt, per minute
+    exact: bool = False      # same number of requests on every seed; only the times are random
 
 
 DAY = [
@@ -33,10 +34,13 @@ DAY = [
 SCENARIOS = {
     "day": DAY,
     "swap": [Phase("chat", 6, 20, 0), Phase("documents", 6, 0, 1.5)],
+    "swap2": [Phase("chat", 6, 24, 0, exact=True), Phase("documents", 6, 0, 1.5, exact=True)],
     "flip": [Phase("one-user", 6, 3, 0), Phase("busy", 6, 20, 0)],
     "crash-v1": [Phase("chat", 4, 10, 0), Phase("chat+documents", 6, 10, 1)],
     "crash": [Phase("chat", 4, 10, 0), Phase("chat+documents", 6, 10, 2)],
     "steady": [Phase("steady", 12, 16, 0.7)],
+    "goal": [Phase("mixed", 7, 12, 1), Phase("mixed, new goal", 7, 12, 1)],
+    "goal2": [Phase("mixed", 6, 8, 1, exact=True), Phase("mixed, new goal", 6, 8, 1, exact=True)],
     "longchat": [Phase("long-chat", 12, 0, 0, 16)],
 }
 
@@ -61,14 +65,20 @@ def build_schedule(phases: list[Phase], scale: float, seed: int) -> list[dict]:
                               ("longchat", phase.long_per_min)):
             if per_min <= 0:
                 continue
-            rate = per_min / 60  # requests per second
-            # Poisson arrivals: the gap to the next request is exponentially distributed.
-            t = phase_start + rng.expovariate(rate)
-            while t < phase_start + length:
+            if phase.exact:
+                times = sorted(phase_start + rng.uniform(0, length)
+                               for _ in range(round(per_min * length / 60)))
+            else:
+                # Poisson arrivals: the gap to the next request is exponentially distributed.
+                times, rate = [], per_min / 60
+                t = phase_start + rng.expovariate(rate)
+                while t < phase_start + length:
+                    times.append(t)
+                    t += rng.expovariate(rate)
+            for t in times:
                 question = questions[kind][used[kind] % len(questions[kind])]
                 used[kind] += 1
                 schedule.append({"at": round(t, 3), "phase": phase.name, "question": question})
-                t += rng.expovariate(rate)
         phase_start += length
     schedule.sort(key=lambda item: item["at"])
     return schedule

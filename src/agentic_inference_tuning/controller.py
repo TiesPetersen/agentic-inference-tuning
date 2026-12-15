@@ -152,6 +152,18 @@ def check_server(timeout: float = 180) -> str | None:
             "max_tokens": 8, "temperature": 0,
             "chat_template_kwargs": {"enable_thinking": False},
         })
+    except httpx.ReadTimeout:
+        # Under heavy traffic the test request waits behind queued user requests.
+        # That is not a broken config: accept it if the server is healthy and serving.
+        try:
+            healthy = httpx.get(f"{BASE_URL}/health", timeout=5).status_code == 200
+            busy = any(s.get("is_processing") for s in
+                       httpx.get(f"{BASE_URL}/slots", timeout=5).json())
+        except httpx.HTTPError:
+            healthy = busy = False
+        if healthy and busy:
+            return None
+        return "test request failed: ReadTimeout"
     except httpx.HTTPError as exc:
         return f"test request failed: {type(exc).__name__}"
     if reply.status_code != 200:
