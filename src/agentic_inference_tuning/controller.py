@@ -18,6 +18,8 @@ from pathlib import Path
 
 import httpx
 
+from agentic_inference_tuning import clock
+
 PORT = 8080
 BASE_URL = f"http://localhost:{PORT}"
 
@@ -176,6 +178,37 @@ def check_server(timeout: float = 180) -> str | None:
 
 # ---------- the actions ----------
 
+def drain(timeout: float = 120) -> float:
+    """Wait until the server has no request in progress or waiting. Returns the seconds waited."""
+    started = time.time()
+    while time.time() - started < timeout:
+        try:
+            text = httpx.get(f"{BASE_URL}/metrics", timeout=5).text
+        except httpx.HTTPError:
+            break  # server is down: nothing to drain
+        busy = 0.0
+        for line in text.splitlines():
+            if line.startswith(("llamacpp:requests_processing", "llamacpp:requests_deferred")):
+                busy += float(line.split()[1])
+        if busy == 0:
+            break
+        time.sleep(0.5)
+    return round(time.time() - started, 1)
+
+
+def restart(run_dir: Path, state: dict, config: dict) -> tuple[str | None, dict]:
+    """Stop the server and start it with config. The run clock stops meanwhile (see clock.py)."""
+    pausing = clock.pause(run_dir)
+    info = {}
+    if pausing:
+        info["drain_s"] = drain()
+    stop_server(state["pid"])
+    state["pid"] = start_server(config, run_dir)
+    problem = check_server()
+    if pausing:
+        info["paused_s"] = round(clock.resume(run_dir), 1)
+    return problem, info
+
 def apply(run_dir: Path, changes: dict, reason: str) -> dict:
     state = load_state(run_dir)
     locked = [k for k in changes if state["current"] and k not in allowed()
@@ -193,27 +226,23 @@ def apply(run_dir: Path, changes: dict, reason: str) -> dict:
         return {"result": "rejected", "problems": problems}
 
     started = time.time()
-    stop_server(state["pid"])
-    state["pid"] = start_server(config, run_dir)
-    problem = check_server()
+    problem, info = restart(run_dir, state, config)
     if problem is None:
         state["current"] = state["last_good"] = config
         save_state(run_dir, state)
         result = {"result": "applied", "config": config,
                   "downtime_s": round(time.time() - started, 1)}
         log_event(run_dir, {"action": "applied", "config": config, "reason": reason,
-                            "downtime_s": result["downtime_s"]})
+                            "downtime_s": result["downtime_s"], **info})
         return result
 
     # Guardrail: the new config does not work, so go back to the last good one.
     log_event(run_dir, {"action": "failed", "config": config, "reason": reason,
                         "problem": problem})
-    stop_server(state["pid"])
     fallback = state["last_good"] or DEFAULT
-    state["pid"] = start_server(fallback, run_dir)
+    second, _ = restart(run_dir, state, fallback)
     state["current"] = fallback
     save_state(run_dir, state)
-    second = check_server()
     log_event(run_dir, {"action": "auto_rollback", "config": fallback,
                         "problem": second})
     return {"result": "failed, rolled back", "problem": problem, "config": fallback,
@@ -225,11 +254,9 @@ def rollback(run_dir: Path, reason: str) -> dict:
     if state["last_good"] is None:
         return {"result": "nothing to roll back to"}
     target = state["last_good"]
-    stop_server(state["pid"])
-    state["pid"] = start_server(target, run_dir)
+    problem, _ = restart(run_dir, state, target)
     state["current"] = target
     save_state(run_dir, state)
-    problem = check_server()
     log_event(run_dir, {"action": "rollback", "config": target, "reason": reason,
                         "problem": problem})
     return {"result": "rolled back" if problem is None else "rollback has a problem",

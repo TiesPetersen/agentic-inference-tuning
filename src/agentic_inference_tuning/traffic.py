@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx
 
+from agentic_inference_tuning import clock
 from agentic_inference_tuning.client import send
 
 
@@ -21,6 +22,7 @@ class Phase:
     needle_per_min: float  # long requests per minute
     long_per_min: float = 0  # chat with a long shared prompt, per minute
     exact: bool = False      # same number of requests on every seed; only the times are random
+    long_docs: bool = False  # documents of about 7,000 tokens (data/needle-long.jsonl)
 
 
 DAY = [
@@ -42,6 +44,20 @@ SCENARIOS = {
     "goal": [Phase("mixed", 7, 12, 1), Phase("mixed, new goal", 7, 12, 1)],
     "goal2": [Phase("mixed", 6, 8, 1, exact=True), Phase("mixed, new goal", 6, 8, 1, exact=True)],
     "longchat": [Phase("long-chat", 12, 0, 0, 16)],
+    # 15 Dec probes for proof 1 v3: one phase each, to find a sharp conflict.
+    "probe-chat24": [Phase("chat", 4, 24, 0, exact=True)],
+    "probe-chat30": [Phase("chat", 4, 30, 0, exact=True)],
+    "probe-docs2": [Phase("documents", 4, 0, 2, exact=True)],
+    "probe-chat36": [Phase("chat", 4, 36, 0, exact=True)],
+    "probe-chat44": [Phase("chat", 4, 44, 0, exact=True)],
+    "probe-long1": [Phase("documents", 4, 0, 1, exact=True, long_docs=True)],
+    # Proof 1 v3: busy chat, then long documents (about 7,000 tokens) that need 8,192 context.
+    "p1v3": [Phase("chat", 6, 24, 0, exact=True),
+             Phase("documents", 6, 0, 1, exact=True, long_docs=True)],
+    "p1v3-docfirst": [Phase("documents", 6, 0, 1, exact=True, long_docs=True),
+                      Phase("chat", 6, 24, 0, exact=True)],
+    # Proof 4 v3: a fixed 2.5-minute sample of a steady mixed day, replayed for every try.
+    "sample": [Phase("mixed", 2.5, 16, 1.6, exact=True)],
 }
 
 
@@ -54,9 +70,11 @@ def build_schedule(phases: list[Phase], scale: float, seed: int) -> list[dict]:
     """Make the full list of (time, phase, question). Same seed gives the same day."""
     rng = random.Random(seed)
     questions = {"math": load("math.jsonl"), "needle": load("needle.jsonl")}
+    if Path("data", "needle-long.jsonl").exists():
+        questions["needlelong"] = load("needle-long.jsonl")
     if Path("data", "longchat.jsonl").exists():
         questions["longchat"] = load("longchat.jsonl")
-    used = {kind: 0 for kind in questions}
+    used = {kind: 0 for kind in questions}  # set after all question sets are loaded
     schedule = []
     phase_start = 0.0
     for phase in phases:
@@ -75,6 +93,8 @@ def build_schedule(phases: list[Phase], scale: float, seed: int) -> list[dict]:
                 while t < phase_start + length:
                     times.append(t)
                     t += rng.expovariate(rate)
+            if kind == "needle" and phase.long_docs:
+                kind = "needlelong"
             for t in times:
                 question = questions[kind][used[kind] % len(questions[kind])]
                 used[kind] += 1
@@ -85,15 +105,19 @@ def build_schedule(phases: list[Phase], scale: float, seed: int) -> list[dict]:
 
 
 async def replay(schedule: list[dict], base_url: str, run_dir: Path) -> None:
-    """Send each request at its scheduled time, without waiting for earlier ones."""
-    t0 = time.time()
+    """Send each request at its scheduled time on the run clock, without waiting for earlier ones.
+
+    The run clock stops while the server restarts (see clock.py), so no request is sent then.
+    """
+    clock.start(run_dir)
     limits = httpx.Limits(max_connections=200, max_keepalive_connections=200)
     with (run_dir / "requests.jsonl").open("a") as out:
         async with httpx.AsyncClient(limits=limits) as client:
 
             async def one(item: dict) -> None:
+                t = clock.now(run_dir)
                 r = await send(client, base_url, item["question"])
-                r.update(phase=item["phase"], scheduled=item["at"], t=round(r["start"] - t0, 3))
+                r.update(phase=item["phase"], scheduled=item["at"], t=round(t, 3))
                 out.write(json.dumps(r) + "\n")
                 out.flush()  # the agent reads this file while the run is going
                 status = f"ERROR {r['error'][:60]}" if r["error"] else f"correct={r['correct']}"
@@ -102,9 +126,11 @@ async def replay(schedule: list[dict], base_url: str, run_dir: Path) -> None:
 
             tasks = []
             for item in schedule:
-                delay = t0 + item["at"] - time.time()
-                if delay > 0:
-                    await asyncio.sleep(delay)
+                while True:
+                    delay = item["at"] - clock.now(run_dir)
+                    if delay <= 0 and not clock.paused(run_dir):
+                        break
+                    await asyncio.sleep(min(max(delay, 0.05), 0.5))
                 tasks.append(asyncio.create_task(one(item)))
             await asyncio.gather(*tasks)
 

@@ -13,9 +13,9 @@ from pathlib import Path
 
 import httpx
 
-from agentic_inference_tuning.value import (MAX_QUALITY_LOSS, READING_SPEED, WRITING_SPEED,
-                                            quality_loss, speed_factor, value, work,
-                                            work_share)
+from agentic_inference_tuning import clock
+from agentic_inference_tuning.value import (LONG_PROMPT, MAX_QUALITY_LOSS, SLO_LONG_LATENCY,
+                                            SLO_SHORT_TTFT, good, goodput, quality_loss)
 
 
 def load_records(run_dir: Path) -> list[dict]:
@@ -39,17 +39,14 @@ def summarize(records: list[dict], seconds: float) -> dict:
     if not records:
         return {"requests": 0}
     ok = [r for r in records if not r["error"]]
-    factors = [f for f in map(speed_factor, records) if f is not None]
     prompt = [r["prompt_tokens"] for r in ok if r["prompt_tokens"] is not None]
     return {
         "requests": len(records),
         "errors": len(records) - len(ok),
         "error_examples": sorted({r["error"][:120] for r in records if r["error"]})[:3],
-        "work_share": work_share(records),
+        "goodput": goodput(records),
         "quality": round(sum(r["correct"] for r in records) / len(records), 3),
         "quality_loss_vs_reference": quality_loss(records),
-        "speed_factor_mean": round(sum(factors) / len(factors), 3) if factors else None,
-        "speed_factor_p5": percentile(factors, 0.05),
         "ttft_p50": percentile([r["ttft"] for r in ok], 0.50),
         "ttft_p95": percentile([r["ttft"] for r in ok], 0.95),
         "latency_p50": percentile([r["latency"] for r in ok], 0.50),
@@ -99,9 +96,7 @@ def request_table(records: list[dict], n: int, now: float) -> list[dict]:
         "ttft": r["ttft"],
         "latency": r["latency"],
         "correct": r["correct"],
-        "speed_factor": speed_factor(r),
-        "value": value(r),
-        "work_s": round(work(r), 2),
+        "good": good(r),
         "error": r["error"][:120] if r["error"] else None,
     } for r in last]
 
@@ -117,9 +112,11 @@ def main() -> None:
     records = load_records(Path("runs", args.run))
     now = time.time()
     status = {
-        "goal": "maximize work_share: useful work delivered / most work possible",
+        "goal": "maximize goodput score = mean of chat goodput and documents goodput",
+        "targets": {f"chat (prompt < {LONG_PROMPT} tokens)": f"correct, first token within {SLO_SHORT_TTFT:g} s",
+                    f"documents (prompt >= {LONG_PROMPT} tokens)": f"correct, full answer within {SLO_LONG_LATENCY:g} s"},
         "quality_rule": f"quality_loss_vs_reference <= {MAX_QUALITY_LOSS} over a 300 s window",
-        "reference_speeds_tok_s": {"reading": READING_SPEED, "writing": WRITING_SPEED},
+        "minute_of_day": round(clock.now(Path("runs", args.run)) / 60, 1),
         "window_seconds": args.window,
         "finished_requests": summarize(recent(records, args.window, now), args.window),
         "server": server_state(args.base_url),

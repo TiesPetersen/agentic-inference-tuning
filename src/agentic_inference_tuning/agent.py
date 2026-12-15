@@ -17,21 +17,21 @@ import tempfile
 import time
 from pathlib import Path
 
-from agentic_inference_tuning import controller
+from agentic_inference_tuning import clock, controller, traffic as traffic_mod
+from agentic_inference_tuning.value import LONG_PROMPT, SLO_LONG_LATENCY, SLO_SHORT_TTFT
 
 TOOLS = Path("tools.sh").resolve()  # run agent.py from the repo folder
 
 SYSTEM_PROMPT = f"""You are the operator of an LLM inference server (llama.cpp) that serves real users.
 Users send requests all day. You do not know in advance what traffic will come.
 
-Your goal: deliver as much useful work as possible over the whole day.
-Every request has an unavoidable time: what an empty server with the default config
-needs for it. A correct request delivers that many seconds of work, reduced by how
-much slower it was:
-  work  = unavoidable time x value
-  value = correct x (unavoidable time / actual time), at most 1
-So long requests count more than short ones, and a wrong or failed request delivers
-nothing. The status shows work_share: work delivered / most work possible.
+Your goal: the highest goodput over the whole day. There are two kinds of customers,
+told apart by prompt length:
+  chat      (prompt < {LONG_PROMPT} tokens):  good if correct AND the first token comes within {SLO_SHORT_TTFT:g} s.
+  documents (prompt >= {LONG_PROMPT} tokens): good if correct AND the full answer comes within {SLO_LONG_LATENCY:g} s.
+Goodput of a kind = good requests / all requests of that kind.
+Score = the mean of the two goodputs: both customers matter equally.
+A failed, rejected or late request is not good. The status shows the goodput.
 
 The quality rule (a hard rule, more important than speed):
   quality_loss_vs_reference <= 0.05, judged over a 300 s window.
@@ -55,21 +55,28 @@ Your only tool is this script (run it with Bash):
       the server log.
 
 How changes work:
-- A change restarts the server: a few seconds of downtime, and requests in progress fail.
-  A failed change costs 20-30 s. So every change has a price. Do not change without a reason.
+- A change restarts the server. In production a second server takes the traffic during a
+  restart, so here the day's clock stops while the server restarts: new requests wait,
+  and requests in progress finish first. A restart therefore costs almost nothing.
 - The controller tests a new config with one request and rolls back by itself if it fails.
   A config can still fail later under real load. Watch errors, and read the log.
 - After a change, wait until enough requests have finished before you judge it.
 
 You are woken up about every minute. Each time: look, think, then act or wait.
 Keep it short. Explain your reasoning in plain words, as for a colleague who reads along.
+Your final reply of each wake-up starts with one line that starts with HEADLINE: and says
+in at most 12 plain words what you found and what you did (for example
+"HEADLINE: Documents rejected, context too small: switched to 6 x 6144").
 End with one line that starts with NOTE: and holds what your future self must remember
 (what you changed, what you expect, what to check next). You do not remember anything else.
 """
 
 
 def notes_of(run: str) -> list[str]:
-    """The NOTE line of each wake-up of an earlier run (for case 9: notes from yesterday)."""
+    """The NOTE line of each wake-up of an earlier run, with its minute of the day."""
+    path = Path("runs", run, "notes.jsonl")
+    if path.exists():
+        return [json.loads(line)["note"] for line in path.read_text().splitlines() if line.strip()]
     notes = []
     for line in Path("runs", run, "agent.jsonl").read_text().splitlines():
         entry = json.loads(line)
@@ -81,14 +88,22 @@ def notes_of(run: str) -> list[str]:
 
 
 def run_turn(run: str, turn: int, minutes: float, notes: list[str], model: str,
-             workdir: str, log, messages: list[str] = (), yesterday: list[str] = ()) -> str:
+             workdir: str, log, messages: list[str] = (), yesterday: list[str] = (),
+             day: int = 0, day_minutes: float = 0) -> str:
     """One wake-up of the agent. Returns its final text."""
     earlier = "\n".join(notes[-5:]) or "(none, this is your first turn)"
-    prompt = f"Wake-up {turn}, {minutes:.1f} minutes after the start of your shift.\n"
+    prompt = f"Wake-up {turn}, minute {minutes:.1f} of the day."
+    if day_minutes:
+        prompt += f" A day lasts {day_minutes:g} minutes."
+    if day:
+        prompt += f" This is day {day} of your job."
+    prompt += "\n"
     if yesterday:
-        prompt += ("Your notes from yesterday's shift (same server, same kind of users; "
-                   "traffic may differ in details), one per wake-up:\n"
-                   + "\n".join(yesterday) + "\n\n")
+        prompt += ("Your notes from earlier days (same server, same kind of users; "
+                   "traffic may differ in details), one per wake-up, with the minute of the day"
+                   + (". If they show a pattern by time of day, you may prepare for it before it "
+                      "happens." if os.environ.get("NOTES_HINT") else "")
+                   + ":\n" + "\n".join(yesterday) + "\n\n")
     if messages:
         prompt += ("Messages from the product team (they change your goal; they override "
                    "the goal in your instructions where they differ):\n"
@@ -150,10 +165,16 @@ def main() -> None:
                         help="start config, changes from the default")
     parser.add_argument("--message", action="append", default=[], metavar="MIN|TEXT",
                         help="a message from the product team, shown from minute MIN on")
-    parser.add_argument("--notes-from", help="give the agent the notes of this earlier run")
+    parser.add_argument("--notes-from", action="append", default=[],
+                        help="give the agent the notes of this earlier run (repeat: one per day)")
+    parser.add_argument("--day", type=int, default=0, help="day number shown to the agent")
     args = parser.parse_args()
     planned = [(float(m.split("|", 1)[0]), m.split("|", 1)[1]) for m in args.message]
-    yesterday = notes_of(args.notes_from) if args.notes_from else []
+    yesterday = []
+    for i, earlier_run in enumerate(args.notes_from, start=1):
+        yesterday.append(f"--- day {i} ---")
+        yesterday += notes_of(earlier_run)
+    day_minutes = sum(p.minutes for p in traffic_mod.SCENARIOS[args.scenario]) * args.scale
 
     run_dir = Path("runs", args.run)
     if run_dir.exists():
@@ -169,25 +190,29 @@ def main() -> None:
         [sys.executable, "-m", "agentic_inference_tuning.traffic", "--run", args.run,
          "--scale", str(args.scale), "--scenario", args.scenario, "--seed", str(args.seed)],
         stdout=(run_dir / "traffic.log").open("w"), stderr=subprocess.STDOUT)
-    started = time.time()
+    while clock.read(run_dir) is None and traffic.poll() is None:
+        time.sleep(0.2)  # the traffic starts the run clock
     workdir = tempfile.mkdtemp(prefix="agent-")  # empty folder: nothing to read
     notes: list[str] = []
     turn = 0
 
     with (run_dir / "agent.jsonl").open("a") as log:
         while traffic.poll() is None:
-            time.sleep(max(0.0, started + turn * args.interval + args.interval - time.time()))
+            while clock.now(run_dir) < (turn + 1) * args.interval and traffic.poll() is None:
+                time.sleep(0.5)  # wait on the run clock, which stops during restarts
             if traffic.poll() is not None:
                 break
             turn += 1
-            minutes = (time.time() - started) / 60
+            minutes = clock.now(run_dir) / 60
             print(f"[{minutes:5.1f} min] wake-up {turn}")
             messages = [f"[minute {m:g}] {text}" for m, text in planned if minutes >= m]
             final = run_turn(args.run, turn, minutes, notes, args.model, workdir, log,
-                             messages, yesterday)
+                             messages, yesterday, args.day, day_minutes)
             note = next((line for line in reversed(final.splitlines())
                          if line.startswith("NOTE:")), final[-300:])
             notes.append(f"[{minutes:.1f} min] {note}")
+            with (run_dir / "notes.jsonl").open("a") as f:
+                f.write(json.dumps({"minute": round(minutes, 1), "note": notes[-1]}) + "\n")
             print(f"          {note}")
 
     print("traffic done, stopping the server")

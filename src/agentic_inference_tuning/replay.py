@@ -2,72 +2,68 @@
 
     uv run python -m agentic_inference_tuning.replay
 
-Reads runs/ (requests, changes, agent log), replay/captions.json and replay/template.html,
-and writes replay/replay.html with all data inside, so it works without a network.
+Reads runs/ (requests, changes, agent log, clock), replay/runs.json (which run to show
+per side), replay/captions.json and replay/template.html, and writes replay/replay.html
+with all data inside, so it works without a network. One run per side: the talk shows
+one example per experiment. Times are on the run clock, which stops while the server
+restarts (clock.py).
 """
 
 import json
 from pathlib import Path
 
+from agentic_inference_tuning import clock
 from agentic_inference_tuning.score import load
-from agentic_inference_tuning.value import speed_factor, unavoidable_time, work, work_share
+from agentic_inference_tuning.value import (SLO_LONG_LATENCY, SLO_SHORT_TTFT, good, goodput,
+                                            is_long)
 
-SEEDS = (7, 11, 13)
 RESULT_CHARS = 2500  # tool output kept per call in the reasoning feed
-
-# Each comparison: the agent run and the baselines, per seed.
-COMPARISONS = [
-    {"id": "p1", "title": "Proof 1: traffic changes", "story":
-     "Busy chat for 6 minutes, then long documents. No fixed config is good at both.",
-     "sides": {"agent": "Agent", "many": "Fixed: many slots (8 × 4096)",
-               "default": "Fixed: default (4 × 8192)", "rules": "Rule script"},
-     "lane": "many",
-     "runs": lambda who, s: f"p1v2-{who}-s{s}", "seeds": SEEDS},
-    {"id": "p2", "title": "Proof 2: the server crashes", "story":
-     "A config that runs out of GPU memory once long documents arrive.",
-     "sides": {"agent": "Agent", "fixed": "Fixed config", "rules": "Rule script"},
-     "lane": "fixed",
-     "runs": lambda who, s: ({7: f"p2b-{who}", 11: f"p2-{who}-s11", 13: f"p2-{who}-s13"}[s]
-                             if not (who == "rules" and s == 7) else "p2-rules-s7"),
-     "seeds": SEEDS},
-    {"id": "p4", "title": "Proof 4: agent vs optimizer", "story":
-     "Steady mixed traffic. Optuna tries 6 configs for 90 s each; the agent reads the logs.",
-     "sides": {"agent": "Agent", "optuna": "Optuna (6 tries × 90 s)"},
-     "lane": "optuna",
-     "runs": lambda who, s: f"p4-{who}" if s == 7 else f"p4-{who}-s{s}", "seeds": SEEDS},
-    {"id": "c9", "title": "Case 9: notes from yesterday", "story":
-     "The same traffic as proof 1. One agent starts with its own notes from the seed 7 run.",
-     "sides": {"notes": "Agent with notes", "agent": "Agent without notes"},
-     "lane": "agent", "main": "notes",
-     "runs": lambda who, s: f"p1v2-{who}-s{s}", "seeds": (11, 13)},
-]
+CONFIG = Path("replay/runs.json")
 
 
-def requests_of(run: str, t0: float) -> list[list]:
+def status_of(r: dict) -> str:
+    if r["error"]:
+        return "failed"
+    if not r["correct"]:
+        return "wrong"
+    return "good" if good(r) else "slow"
+
+
+def requests_of(run: str) -> list[list]:
     out = []
     for r in load(run):
-        start = r["start"] - t0
-        end = start + (r["latency"] or 0)
-        out.append([round(start, 1), round(end, 1), "doc" if r["kind"] == "needle" else "chat",
-                    1 if r["error"] else 0, round(work(r), 2), round(unavoidable_time(r), 2),
-                    speed_factor(r), r["ttft"]])
+        start = r["t"]
+        out.append([round(start, 1), round(start + (r["latency"] or 0), 1),
+                    "doc" if is_long(r) else "chat", status_of(r), r["ttft"], r["latency"],
+                    (r["error"] or "")[:140]])
     return out
 
 
-def changes_of(run: str, t0: float) -> list[dict]:
+def changes_of(run: str, state: dict | None) -> list[dict]:
     path = Path("runs", run, "changes.jsonl")
     if not path.exists():
         return []
-    out = []
+    out, before = [], None
     for line in path.read_text().splitlines():
         e = json.loads(line)
-        out.append({"t": round(e["time"] - t0, 1), "action": e["action"], "config": e.get("config"),
-                    "reason": e.get("reason") or "", "problem": e.get("problem"),
-                    "downtime": e.get("downtime_s")})
+        t = clock.run_time(state, e["time"]) if state else 0.0
+        out.append({"t": round(max(0.0, t), 1), "action": e["action"], "config": e.get("config"),
+                    "before": before, "reason": e.get("reason") or "",
+                    "problem": e.get("problem"), "paused": e.get("paused_s")})
+        if e["action"] in ("applied", "rollback", "auto_rollback") and e.get("config"):
+            before = e["config"]
     return out
 
 
-def log_of(run: str, t0: float) -> list[list]:
+def headline(text: str) -> str | None:
+    for line in text.splitlines():
+        line = line.strip().strip("*#").strip()
+        if line.upper().startswith("HEADLINE:"):
+            return line.split(":", 1)[1].strip().strip("*").strip()
+    return None
+
+
+def log_of(run: str, state: dict | None) -> list[list]:
     path = Path("runs", run, "agent.jsonl")
     if not path.exists():
         return []
@@ -81,37 +77,47 @@ def log_of(run: str, t0: float) -> list[list]:
             text = text[:RESULT_CHARS] + f"\n... ({len(e['content']) - RESULT_CHARS} more characters)"
         if e["type"] == "call":
             text = text.replace(str(Path.cwd()) + "/", "")
-        out.append([round(e["time"] - t0, 1), e["turn"], e["type"], text])
+        t = clock.run_time(state, e["time"]) if state else 0.0
+        out.append([round(max(0.0, t), 1), e["turn"], e["type"], text])
     return out
 
 
 def run_data(run: str, captions: dict) -> dict:
     meta = json.loads(Path("runs", run, "meta.json").read_text())
-    t0 = meta["started"]
-    reqs = requests_of(run, t0)
-    caps = [[t * 60, text, "agent"] for t, text in captions.get(run, [])]
-    for t, text in captions["narrator"].get(run, []):
-        if t == "first_error":
-            t = min(r[1] for r in reqs if r[3]) / 60
-        caps.append([round(t * 60, 1), text, "narrator"])
-    return {"run": run, "seed": meta["seed"],
-            "phases": [{"name": p["name"], "start": p["start"], "end": p["end"]} for p in meta["phases"]],
-            "share": round(100 * (work_share(load(run)) or 0), 1),
-            "requests": reqs, "changes": changes_of(run, t0), "log": log_of(run, t0),
-            "captions": sorted(caps)}
+    state = clock.read(Path("runs", run))
+    return {"run": run,
+            "phases": [{"name": p["name"], "start": p["start"], "end": p["end"]}
+                       for p in meta["phases"]],
+            "goodput": goodput(load(run)), "requests": requests_of(run),
+            "changes": changes_of(run, state), "log": log_of(run, state),
+            "captions": sorted([t * 60, text] for t, text in captions.get(run, []))}
+
+
+def tries_data(run: str) -> dict:
+    """Proof 4: the offline tries of one tuner."""
+    path = Path("runs", run, "tries.jsonl")
+    out = []
+    for line in path.read_text().splitlines():
+        t = json.loads(line)
+        reasoning = t.get("reasoning") or ""
+        out.append({"try": t["try"], "config": t["config"], "score": t["goodput_score"] or 0,
+                    "started": t["started"], "problem": t.get("problem"),
+                    "goodput": t.get("goodput"), "chat": t.get("chat"),
+                    "documents": t.get("documents"), "headline": headline(reasoning),
+                    "reasoning": reasoning})
+    return {"run": run, "tries": out}
 
 
 def main() -> None:
     captions = json.loads(Path("replay/captions.json").read_text())
     data = []
-    for c in COMPARISONS:
-        seeds = {}
-        for s in c["seeds"]:
-            seeds[s] = {who: run_data(c["runs"](who, s), captions) for who in c["sides"]}
-        data.append({"id": c["id"], "title": c["title"], "story": c["story"], "sides": c["sides"],
-                     "main": c.get("main", "agent"), "lane": c["lane"], "seeds": seeds})
+    for c in json.loads(CONFIG.read_text()):
+        load_side = tries_data if c.get("mode") == "tries" else (lambda r: run_data(r, captions))
+        data.append({**{k: v for k, v in c.items() if k != "runs"},
+                     "data": {who: load_side(run) for who, run in c["runs"].items()}})
     template = Path("replay/template.html").read_text()
-    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    blob = json.dumps({"slo": {"chat": SLO_SHORT_TTFT, "doc": SLO_LONG_LATENCY}, "cmps": data},
+                      ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     out = Path("replay/replay.html")
     out.write_text(template.replace("/*DATA*/null", blob))
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")

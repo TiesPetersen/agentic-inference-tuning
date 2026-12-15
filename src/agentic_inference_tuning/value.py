@@ -85,3 +85,47 @@ def quality_loss(records: list[dict]) -> float | None:
     lost = sum(ref[r["id"]]["correct"] and not r["correct"] for r in known)
     won = sum(r["correct"] and not ref[r["id"]]["correct"] for r in known)
     return round((lost - won) / len(known), 3)
+
+
+# ---------- goodput: the score from December 15 on ----------
+# Standard in inference serving: the share of requests that are correct AND meet
+# their latency target (SLO). Two customer types, told apart by prompt length,
+# each with its own target. Both types weigh 50%: the score is the mean of the two.
+LONG_PROMPT = 1000        # prompt tokens; from here on a request is a "document"
+SLO_SHORT_TTFT = 10.0     # chat: first word within 10 s
+SLO_LONG_LATENCY = 120.0  # document: full answer within 120 s (7,000-token documents take ~42 s alone)
+
+
+def prompt_tokens(r: dict) -> int | None:
+    if r.get("prompt_tokens") is not None:
+        return r["prompt_tokens"]
+    ref = reference().get(r["id"])
+    return ref["prompt_tokens"] if ref else None
+
+
+def is_long(r: dict) -> bool:
+    tokens = prompt_tokens(r)
+    if tokens is None:
+        return r.get("kind") == "needle"
+    return tokens >= LONG_PROMPT
+
+
+def good(r: dict) -> bool:
+    """Correct and within its latency target."""
+    if r["error"] or not r["correct"]:
+        return False
+    if is_long(r):
+        return r["latency"] is not None and r["latency"] <= SLO_LONG_LATENCY
+    return r["ttft"] is not None and r["ttft"] <= SLO_SHORT_TTFT
+
+
+def goodput(records: list[dict]) -> dict:
+    """Goodput per customer type and the score (their mean, over the types present)."""
+    out = {}
+    for name, part in (("chat", [r for r in records if not is_long(r)]),
+                       ("documents", [r for r in records if is_long(r)])):
+        out[name] = round(sum(map(good, part)) / len(part), 3) if part else None
+        out[f"{name}_requests"] = len(part)
+    present = [out[k] for k in ("chat", "documents") if out[k] is not None]
+    out["score"] = round(sum(present) / len(present), 3) if present else None
+    return out
