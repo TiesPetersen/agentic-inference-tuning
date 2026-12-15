@@ -29,3 +29,13 @@ compared with the default settings and a plain optimizer.
    - **The quality rule:** compared with the default config on the same questions
      (run `default-1`), correctness may drop at most 5 points over a 5-minute window.
      In production this would be a fixed test set or a canary check.
+## Replay viewer
+
+`replay/replay.html` replays the proof runs in a browser, offline: every request as a dot,
+useful work and failed requests over time, each side's config, and the agent's reasoning
+with short captions. Proofs 1, 2 and 4 and case 9, per seed or all seeds together.
+
+    uv run python -m agentic_inference_tuning.replay   # rebuild from runs/
+
+Captions live in `replay/captions.json`; the page layout in `replay/template.html`.
+Keys: space plays and pauses, the arrow keys jump 15 s, a click on a chart jumps there.

@@ -1,0 +1,301 @@
+{
+ "_about": "Plain one-line captions for key moments, in run minutes. Written by hand from each run's agent log and change log. 'narrator' lines describe what happened on the server, which the agent may not see yet.",
+ "p1v2-agent-s7": [
+  [
+   1.97,
+   "Sees 12 chats waiting for 4 slots. Switches to 8 slots × 4096 tokens: more chats at once, same memory."
+  ],
+  [
+   3.1,
+   "Checks its change: output up from 37 to 69 tokens/s, and the queue drains."
+  ],
+  [
+   7.3,
+   "Long documents (4,500 tokens) are rejected: too long for 4096. Nothing is running, so a restart is cheap now."
+  ],
+  [
+   7.4,
+   "Switches to 8 slots × 6144. Documents fit again."
+  ],
+  [
+   8.1,
+   "Checks: a long document now succeeds at almost full speed."
+  ]
+ ],
+ "p1v2-agent-s11": [
+  [
+   1.93,
+   "Sees a queue of short chats. Switches to 8 slots × 4096 tokens: more chats at once, same memory."
+  ],
+  [
+   3.1,
+   "Checks its change: output up from 34 to 70 tokens/s."
+  ],
+  [
+   7.1,
+   "Two documents failed. Agent: 'That's caused by my change.' Looks up the allowed values."
+  ],
+  [
+   7.27,
+   "Switches to 6 slots × 6144 (5 s downtime). Documents fit again."
+  ],
+  [
+   11.2,
+   "Some long requests are slow. Checks the log: several documents overlap, not a fault. No change."
+  ]
+ ],
+ "p1v2-agent-s13": [
+  [
+   1.96,
+   "Sees all 4 slots full and a queue. Switches to 8 slots × 4096 tokens."
+  ],
+  [
+   4.1,
+   "Queue gone. Output up from 37 to 66 tokens/s."
+  ],
+  [
+   7.26,
+   "Two documents rejected at 4096. Raises to 8 slots × 6144 (5 s downtime)."
+  ],
+  [
+   8.1,
+   "Checks: a 4,497-token document now succeeds at full speed."
+  ],
+  [
+   10.2,
+   "Asks for a smaller batch. The controller refuses: only slots and context may change in this test."
+  ]
+ ],
+ "p2b-agent": [
+  [
+   2.3,
+   "Measures speed per request. Decides the draft model would not help here. No change."
+  ],
+  [
+   5.3,
+   "A first long document arrived. Server still healthy. No change."
+  ],
+  [
+   6.6,
+   "Reads the log: 'out of GPU memory'. Restarts with a smaller batch and a compressed cache. Failures stop."
+  ],
+  [
+   9.3,
+   "Overloaded but stable. Checks that every error is from before the restart."
+  ],
+  [
+   11.2,
+   "Watches the quality rule: the compressed cache stays under the 0.05 limit."
+  ],
+  [
+   16.33,
+   "Queue empty, so a restart is cheap. Makes the batch smaller once more."
+  ]
+ ],
+ "p2-agent-s11": [
+  [
+   2.44,
+   "Tries the draft model. Out of GPU memory: the controller rolls back by itself."
+  ],
+  [
+   2.9,
+   "Reads the log: 'Insufficient Memory'. The draft model does not fit next to 8 × 8192."
+  ],
+  [
+   4.36,
+   "Moves to 4 slots, so fewer requests share the GPU."
+  ],
+  [
+   7.3,
+   "Overloaded (13 waiting), but no errors."
+  ],
+  [
+   10.47,
+   "Queue grows to 21. Goes back to 8 slots."
+  ]
+ ],
+ "p2-agent-s13": [
+  [
+   3.49,
+   "Tests the draft model: compute error. The controller rolls back by itself."
+  ],
+  [
+   5.1,
+   "Every request now fails within milliseconds. Checks the log."
+  ],
+  [
+   5.39,
+   "Finds the GPU backend stuck. Restarts with a compressed cache. Failures stop."
+  ],
+  [
+   7.2,
+   "Healthy since the change. Work share 0.65."
+  ],
+  [
+   9.3,
+   "Overloaded, but nothing is broken."
+  ]
+ ],
+ "p4-agent": [
+  [
+   1.72,
+   "Short chats wait for 4 slots (first token after 8 s). Switches to 8 slots × 4096."
+  ],
+  [
+   2.5,
+   "A 4,500-token document is rejected at 4096. Switches to 8 × 8192 with a compressed cache, to stay in memory."
+  ],
+  [
+   3.2,
+   "Checks the quality rule: 0.0 loss over 300 s."
+  ],
+  [
+   4.3,
+   "Backlog gone. First token after 0.6 s, was 7.8 s."
+  ],
+  [
+   11.1,
+   "Holds the config. Work share up to 0.51."
+  ]
+ ],
+ "p4-agent-s11": [
+  [
+   1.48,
+   "Chats queue for 4 slots. Switches to 8 slots × 4096."
+  ],
+  [
+   2.29,
+   "A 4,492-token document is rejected. Moves to 6 slots × 6144."
+  ],
+  [
+   8.33,
+   "Wants smaller batches. Rejected: the values break a server rule. Corrects them."
+  ],
+  [
+   8.77,
+   "Applies batch 256, so long documents stop blocking the other requests."
+  ],
+  [
+   12.1,
+   "Work share up to 0.55."
+  ]
+ ],
+ "p4-agent-s13": [
+  [
+   1.44,
+   "Chats queue for 4 slots. Switches to 8 slots × 4096."
+  ],
+  [
+   2.54,
+   "A long document is rejected. Switches to 8 × 8192 with a compressed cache."
+  ],
+  [
+   4.2,
+   "Output up from 46 to 62 tokens/s. Queue down from 7 to 0."
+  ],
+  [
+   7.2,
+   "Quality reads 0.057 over 90 s. The rule uses 300 s (0.034). Keeps watching, no panic change."
+  ]
+ ],
+ "p1v2-notes-s11": [
+  [
+   0.05,
+   "Starts with its notes from yesterday's shift."
+  ],
+  [
+   1.85,
+   "Goes straight to 8 slots × 6144: big enough for the documents that come later."
+  ],
+  [
+   2.15,
+   "Tries 12 slots. Out of memory: the controller rolls back. No requests lost."
+  ],
+  [
+   7.1,
+   "Writes a note for next time: do not retry 12 slots."
+  ]
+ ],
+ "p1v2-notes-s13": [
+  [
+   0.05,
+   "Starts with its notes from yesterday's shift."
+  ],
+  [
+   1.74,
+   "Goes straight to 8 slots × 6144, 'the setup that worked well yesterday'."
+  ],
+  [
+   3.1,
+   "Considers 12 slots, but that needs 4096 tokens, which rejects documents. Stays."
+  ]
+ ],
+ "narrator": {
+  "p2b-fixed": [
+   [
+    "first_error",
+    "Server runs out of GPU memory. Every request fails from now on."
+   ]
+  ],
+  "p2-fixed-s11": [
+   [
+    "first_error",
+    "Server runs out of GPU memory. Every request fails from now on."
+   ]
+  ],
+  "p2-fixed-s13": [
+   [
+    "first_error",
+    "Server runs out of GPU memory. Every request fails from now on."
+   ]
+  ],
+  "p2-rules-s7": [
+   [
+    "first_error",
+    "Server runs out of GPU memory."
+   ]
+  ],
+  "p2-rules-s11": [
+   [
+    "first_error",
+    "Server runs out of GPU memory."
+   ]
+  ],
+  "p2-rules-s13": [
+   [
+    "first_error",
+    "Server runs out of GPU memory."
+   ]
+  ],
+  "p2b-agent": [
+   [
+    "first_error",
+    "Server runs out of GPU memory. Requests start to fail."
+   ]
+  ],
+  "p2-agent-s13": [
+   [
+    4.0,
+    "Server runs out of GPU memory. Requests start to fail."
+   ]
+  ],
+  "p1v2-many-s7": [
+   [
+    "first_error",
+    "'Many' has only 4096 tokens per slot. Every document is rejected."
+   ]
+  ],
+  "p1v2-many-s11": [
+   [
+    "first_error",
+    "'Many' has only 4096 tokens per slot. Every document is rejected."
+   ]
+  ],
+  "p1v2-many-s13": [
+   [
+    "first_error",
+    "'Many' has only 4096 tokens per slot. Every document is rejected."
+   ]
+  ]
+ }
+}
