@@ -63,7 +63,9 @@ th{font-weight:500;color:var(--ink2)}
 <header>
   <h1>Agent replay</h1>
   <div class="seg" id="cmp"></div>
+  <div class="ctl">Show: <select id="mainSel"></select></div>
   <div class="ctl" id="laneCtl">Compare with: <select id="lane"></select></div>
+  <label class="ctl"><input type="checkbox" id="allRuns"> all runs in the charts</label>
   <div class="ctl">
     <button class="play" id="play" aria-label="Play">▶</button>
     <span id="clock">0:00</span>
@@ -117,10 +119,12 @@ const DATA = ALL.cmps, SLO = ALL.slo;
 const PALETTE = ['#f47230','#257de0','#888780','#6a4ce2','#1baa8a'];
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
-let S = {cmp: DATA[0], lane: null, t: 0, T: 600, playing: false, last: null, shown: -1};
+let S = {cmp: DATA[0], main: null, lane: null, t: 0, T: 600, playing: false, last: null, shown: -1};
 
 function sideKeys(){ return Object.keys(S.cmp.sides); }
-function color(side){ return PALETTE[sideKeys().indexOf(side)] || '#888'; }
+const OTHER = ['#888780','#6a4ce2','#1baa8a','#c9a227','#b5487a'];
+function color(side){ if(side===S.main) return PALETTE[0]; if(side===S.lane) return PALETTE[1]; const rest=sideKeys().filter(k=>k!==S.main&&k!==S.lane); return OTHER[rest.indexOf(side)%OTHER.length] || '#888'; }
+function chartSides(){ return $('allRuns').checked ? sideKeys() : [S.main,S.lane]; }
 function fmt(t){ t=Math.max(0,Math.round(t)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0'); }
 function esc(s){ return String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function md(s){ return esc(s).split(/\n{2,}/).map(p => '<p>'+p.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\n/g,'<br>')+'</p>').join(''); }
@@ -143,10 +147,9 @@ function isTries(){ return S.cmp.mode==='tries'; }
 function setup(){
   const cmp=$('cmp'); cmp.innerHTML='';
   DATA.forEach(c => { const b=document.createElement('button'); b.textContent=c.short||c.title; b.title=c.title; b.onclick=()=>choose(c); if(c===S.cmp) b.className='on'; cmp.appendChild(b); });
-  const ln=$('lane'); ln.innerHTML='';
-  sideKeys().filter(k=>k!==S.cmp.main).forEach(k => { const o=document.createElement('option'); o.value=k; o.textContent=S.cmp.sides[k]; ln.appendChild(o); });
-  if(!S.lane || !S.cmp.sides[S.lane] || S.lane===S.cmp.main) S.lane=S.cmp.lane || sideKeys().find(k=>k!==S.cmp.main);
-  ln.value=S.lane; $('laneCtl').style.display = sideKeys().length>2 ? '' : 'none';
+  if(!S.main || !S.cmp.sides[S.main]) S.main=S.cmp["main"];
+  if(!S.lane || !S.cmp.sides[S.lane] || S.lane===S.main) S.lane=(S.cmp.lane!==S.main && S.cmp.lane) || sideKeys().find(k=>k!==S.main);
+  fillSelects();
   $('story').innerHTML = `<b>${esc(S.cmp.title)}.</b> ${esc(S.cmp.story)}`;
   $('timeline').style.display = isTries()?'none':''; $('triesView').style.display = isTries()?'':'none';
   $('showAll').parentElement.style.display = isTries()?'none':'';
@@ -157,12 +160,16 @@ function setup(){
     sideKeys().forEach(k => { D(k)._gp = gpSeries(D(k)); });
   }
   S.t=Math.min(S.t,S.T);
-  $('sideLegend').innerHTML = $('triesLegend').innerHTML = sideKeys().map(k=>`<span><span class="sw" style="background:${color(k)}"></span>${esc(S.cmp.sides[k])}</span>`).join('');
   $('iconLegend').innerHTML = legendHtml();
   S.shown=-1; $('feed').innerHTML='';
   draw();
 }
-function choose(c){ S.cmp=c; S.lane=null; S.t=0; S.playing=false; $('play').textContent='▶'; setup(); }
+function fillSelects(){
+  const opts=(sel,skip)=>{ sel.innerHTML=''; sideKeys().filter(k=>k!==skip).forEach(k=>{ const o=document.createElement('option'); o.value=k; o.textContent=S.cmp.sides[k]; sel.appendChild(o); }); };
+  opts($('mainSel'),null); $('mainSel').value=S.main; opts($('lane'),S.main); $('lane').value=S.lane;
+  $('sideLegend').innerHTML = $('triesLegend').innerHTML = chartSides().map(k=>`<span><span class="sw" style="background:${color(k)}"></span>${esc(S.cmp.sides[k])}</span>`).join('');
+}
+function choose(c){ S.cmp=c; S.main=null; S.lane=null; S.t=0; S.playing=false; $('play').textContent='▶'; setup(); }
 function legendHtml(){
   const c=(f,s)=>`<svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="${f}" stroke="${s||f}"/></svg>`;
   const q=(f,s)=>`<svg width="11" height="11"><rect x="1" y="1" width="9" height="9" fill="${f}" stroke="${s||f}"/></svg>`;
@@ -190,9 +197,9 @@ const STATUS_FILL={good:'var(--good)',slow:'var(--slow)',wrong:'var(--wrong)'};
 
 function drawLanes(){
   const svg=$('lanes'); svg.innerHTML='';
-  const sides=[S.cmp.main,S.lane], LH=82, top=24, H=top+sides.length*LH+18;
+  const sides=[S.main,S.lane], LH=82, top=24, H=top+sides.length*LH+18;
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  D(S.cmp.main).phases.forEach((p,i) => {
+  D(S.main).phases.forEach((p,i) => {
     el('rect',{x:xs(p.start),y:0,width:xs(p.end)-xs(p.start),height:18,fill: i%2?'var(--chip)':'var(--line)',rx:3},svg);
     const t=el('text',{x:(xs(p.start)+xs(p.end))/2,y:13,'text-anchor':'middle'},svg); t.textContent=phaseName(p.name);
   });
@@ -258,15 +265,15 @@ function valueAt(pts,t){ let v=null; for(const p of pts){ if(p[0]>t) break; if(p
 function drawLines(id, kind, H){
   const svg=$(id); svg.innerHTML=''; svg.setAttribute('viewBox',`0 0 ${W} ${H+18}`);
   const curves={}; let max = kind==='gp'?100:1;
-  sideKeys().forEach(side => { curves[side]= kind==='gp'? D(side)._gp : failSeries(D(side)); if(kind!=='gp') max=Math.max(max,curves[side].at(-1)[1]); });
+  chartSides().forEach(side => { curves[side]= kind==='gp'? D(side)._gp : failSeries(D(side)); if(kind!=='gp') max=Math.max(max,curves[side].at(-1)[1]); });
   if(kind!=='gp') max=niceMax(max);
   const ys=v=>H-4-(H-14)*v/max;
   axis(svg,0,H);
   [0,max/2,max].forEach(v=>{ el('line',{x1:PADL,x2:W-PADR,y1:ys(v),y2:ys(v),stroke:'var(--line)'},svg); const t=el('text',{x:PADL-6,y:ys(v)+4,'text-anchor':'end'},svg); t.textContent=Math.round(v)+(kind==='gp'?'%':''); });
-  const order = sideKeys().filter(k=>k!==S.cmp.main).concat([S.cmp.main]);
+  const order = chartSides().filter(k=>k!==S.main).concat([S.main]);
   const labels=[];
   order.forEach((side,i) => {
-    const main = side===S.cmp.main, dash = main?'':['', '6 4','2 3','8 3 2 3'][i%4];
+    const main = side===S.main, dash = main?'':['', '6 4','2 3','8 3 2 3'][i%4];
     const pts=upto(curves[side],S.t);
     if(pts.length) el('polyline',{points:pts.map(([t,v])=>`${xs(t).toFixed(1)},${ys(v).toFixed(1)}`).join(' '),fill:'none',stroke:color(side),'stroke-width':main?3:2,'stroke-linejoin':'round','stroke-dasharray':dash},svg);
     const v=valueAt(curves[side],S.t); if(v!=null) labels.push([ys(v),Math.round(v)+(kind==='gp'?'%':''),color(side)]);
@@ -280,7 +287,7 @@ function niceMax(v){ const p=Math.pow(10,Math.floor(Math.log10(v))); for(const m
 function drawBoard(){
   const b=$('board'); b.innerHTML='';
   const done=S.t>=S.T-1;
-  sideKeys().forEach(side => {
+  chartSides().forEach(side => {
     const r=D(side), g=r.goodput, fin=r.requests.filter(q=>q[1]<=S.t);
     const fails=fin.filter(q=>q[3]==='failed').length, now=valueAt(r._gp,S.t);
     const pc=v=>v==null?'–':Math.round(100*v)+'%';
@@ -291,14 +298,14 @@ function drawBoard(){
 }
 
 function feedItems(){
-  const key=S.cmp.id+'|'+S.lane; if(S._feedKey===key) return S._feed;
-  const items=[]; const main=D(S.cmp.main);
+  const key=S.cmp.id+'|'+S.main+'|'+S.lane; if(S._feedKey===key) return S._feed;
+  const items=[]; const main=D(S.main);
   const turns={};
-  main.log.forEach(([t,turn,type,text]) => { (turns[turn] ||= {t, turn, words:[], calls:[], head:null, headT:null}); const o=turns[turn];
+  (main.log||[]).forEach(([t,turn,type,text]) => { (turns[turn] ||= {t, turn, words:[], calls:[], head:null, headT:null}); const o=turns[turn];
     if(type==='text'){ o.words.push([t,text]); const h=headline(text); if(h){ o.head=h; o.headT=t; } }
     else if(type==='call') o.calls.push([t,text,'']); else if(type==='result' && o.calls.length) o.calls.at(-1)[2]=text; });
   Object.values(turns).forEach(o => items.push({t:o.t, kind:'turn', o}));
-  [S.cmp.main, S.lane].forEach(side => { const r=D(side);
+  [S.main, S.lane].forEach(side => { const r=D(side);
     r.captions.forEach(([t,text]) => items.push({t, kind:'narrator', text, side}));
     r.changes.forEach(c => { if(['start of the day','fixed baseline'].includes(c.reason)) return; items.push({t:c.t, kind:'change', side, c}); });
   });
@@ -314,7 +321,7 @@ function itemHtml(it, open){
   const who = s => esc(S.cmp.sides[s].split(' (')[0]);
   if(it.kind==='narrator') return `<div class="item narrator"><div class="t">${fmt(it.t)} · ${who(it.side)} · what happened</div>${esc(it.text)}</div>`;
   if(it.kind==='change'){ const c=it.c;
-    return `<div class="item change"><div class="t">${fmt(it.t)} · ${who(it.side)}</div><span class="sw" style="background:${color(it.side)}"></span> <b>${esc(verb(c.action)[0].toUpperCase()+verb(c.action).slice(1))}</b>: ${esc(diff(c.before,c.config))}${c.problem?`<div style="color:var(--bad);margin-top:2px">${esc(c.problem)}</div>`:''}${it.side!==S.cmp.main&&c.reason?`<div style="color:var(--ink2);margin-top:2px">${esc(c.reason)}</div>`:''}</div>`; }
+    return `<div class="item change"><div class="t">${fmt(it.t)} · ${who(it.side)}</div><span class="sw" style="background:${color(it.side)}"></span> <b>${esc(verb(c.action)[0].toUpperCase()+verb(c.action).slice(1))}</b>: ${esc(diff(c.before,c.config))}${c.problem?`<div style="color:var(--bad);margin-top:2px">${esc(c.problem)}</div>`:''}${it.side!==S.main&&c.reason?`<div style="color:var(--ink2);margin-top:2px">${esc(c.reason)}</div>`:''}</div>`; }
   const o=it.o, now=it.all?Infinity:S.t;
   const words=o.words.filter(w=>w[0]<=now), cs=o.calls.filter(c=>c[0]<=now);
   const head = o.head && o.headT<=now ? `<div class="hl">${esc(o.head)}</div>` : `<div class="hl" style="color:var(--ink3);font-weight:500">${cs.length?`looking at the server (${cs.length} tool call${cs.length>1?'s':''})…`:'waking up…'}</div>`;
@@ -324,7 +331,7 @@ function itemHtml(it, open){
 }
 function drawFeed(){
   const f=$('feed');
-  $('feedTitle').textContent = 'What the '+S.cmp.sides[S.cmp.main].toLowerCase()+' does';
+  $('feedTitle').textContent = 'What the '+S.cmp.sides[S.main].toLowerCase()+' does';
   const items=feedItems(), all=$('showAll').checked;
   const vis = all ? items.length : items.filter(i=>i.t<=S.t).length;
   const subs = all ? -1 : items.slice(0,vis).reduce((n,i)=>n+(i.kind==='turn'?i.o.words.filter(w=>w[0]<=S.t).length+i.o.calls.filter(c=>c[0]<=S.t).length:0),0);
@@ -346,25 +353,25 @@ function drawTries(){
   const shown=Math.floor(S.t/60+1e-6);
   for(let k=1;k<=N;k++){ el('line',{x1:xt(k),x2:xt(k),y1:0,y2:H,stroke:'var(--line)'},svg); const t=el('text',{x:xt(k),y:H+15,'text-anchor':'middle'},svg); t.textContent= k===1?'try 1':k; }
   [0,0.25,0.5,0.75,1].forEach(v=>{ el('line',{x1:PADL,x2:W-PADR,y1:ys(v),y2:ys(v),stroke:'var(--line)'},svg); const t=el('text',{x:PADL-6,y:ys(v)+4,'text-anchor':'end'},svg); t.textContent=Math.round(v*100)+'%'; });
-  sideKeys().forEach(side => {
+  chartSides().forEach(side => {
     const tr=D(side).tries.slice(0,shown); let best=0; const pts=[];
     tr.forEach(t=>{ best=Math.max(best,t.score); pts.push([t.try,best]);
       const c=el('circle',{cx:xt(t.try),cy:ys(t.score),r:5,fill:t.started?color(side):'none',stroke:color(side),'stroke-width':1.5,'fill-opacity':0.45},svg);
       el('title',{},c).textContent=`${S.cmp.sides[side]}, try ${t.try}: ${Math.round(t.score*100)}%\n${cfg(t.config)}`+(t.started?'':`\ndid not start: ${t.problem||''}`); });
-    if(pts.length){ el('polyline',{points:pts.map(([k,v])=>`${xt(k)},${ys(v)}`).join(' '),fill:'none',stroke:color(side),'stroke-width':side===S.cmp.main?3.2:2.4},svg);
+    if(pts.length){ el('polyline',{points:pts.map(([k,v])=>`${xt(k)},${ys(v)}`).join(' '),fill:'none',stroke:color(side),'stroke-width':side===S.main?3.2:2.4},svg);
       const t=el('text',{x:xt(pts.at(-1)[0])+8,y:ys(pts.at(-1)[1])+4,style:`fill:${color(side)};font-weight:600`},svg); t.textContent=Math.round(pts.at(-1)[1]*100)+'%'; }
   });
   const b=$('triesBoard'); b.innerHTML='';
-  sideKeys().forEach(side=>{ const tr=D(side).tries, sh=tr.slice(0,shown); const best=Math.max(0,...sh.map(t=>t.score)); const fails=sh.filter(t=>!t.started).length;
+  chartSides().forEach(side=>{ const tr=D(side).tries, sh=tr.slice(0,shown); const best=Math.max(0,...sh.map(t=>t.score)); const fails=sh.filter(t=>!t.started).length;
     const final=Math.max(...tr.map(t=>t.score)); const reach=tr.find(t=>t.score>=0.95*final);
     b.insertAdjacentHTML('beforeend',`<div class="tile"><div class="n"><span class="sw" style="background:${color(side)}"></span>${esc(S.cmp.sides[side])}</div><div class="v">${Math.round(best*100)}%</div><div class="s">best goodput after ${sh.length} tries</div><div class="s">configs that did not start: ${fails}</div>${shown>=tr.length&&reach?`<div class="s">within 5% of its best at try ${reach.try}</div>`:''}</div>`); });
-  const other=sideKeys().find(k=>k!==S.cmp.main);
+  const other=S.lane;
   $('otherCap').textContent=S.cmp.sides[other]+': every try';
   $('otherTries').innerHTML=`<table><tr><th>try</th><th>config</th><th>goodput</th></tr>${D(other).tries.slice(0,shown).map(t=>`<tr><td>${t.try}</td><td style="text-align:left">${esc(cfg(t.config))}${t.started?'':' <span style="color:var(--bad)">(did not start)</span>'}</td><td>${Math.round(t.score*100)}%</td></tr>`).join('')}</table>`;
-  const f=$('feed'); $('feedTitle').textContent='What the '+S.cmp.sides[S.cmp.main].toLowerCase()+' does';
+  const f=$('feed'); $('feedTitle').textContent='What the '+S.cmp.sides[S.main].toLowerCase()+' does';
   const key=shown; if(S.shown===key) return; S.shown=key;
   const open=new Set([...f.querySelectorAll('details[open]')].map(d=>+d.dataset.turn));
-  f.innerHTML=D(S.cmp.main).tries.slice(0,shown).reverse().map(t=>`<div class="item turn"><div class="t">try ${t.try} · goodput ${Math.round(t.score*100)}%${t.started?'':' · did not start'}</div><div class="hl">${esc(t.headline||cfg(t.config))}</div><div style="color:var(--ink2);font-size:12px">${esc(cfg(t.config))}</div><details data-turn="${t.try}"${open.has(t.try)?' open':''}><summary>reasoning and benchmark report</summary><div class="words">${md(stripHead(t.reasoning).replace(/^CONFIG:.*$/m,''))}</div><pre>${esc(JSON.stringify({goodput:t.goodput,chat:t.chat,documents:t.documents,problem:t.problem},null,1))}</pre></details></div>`).join('');
+  f.innerHTML=D(S.main).tries.slice(0,shown).reverse().map(t=>`<div class="item turn"><div class="t">try ${t.try} · goodput ${Math.round(t.score*100)}%${t.started?'':' · did not start'}</div><div class="hl">${esc(t.headline||cfg(t.config))}</div><div style="color:var(--ink2);font-size:12px">${esc(cfg(t.config))}</div><details data-turn="${t.try}"${open.has(t.try)?' open':''}><summary>reasoning and benchmark report</summary><div class="words">${md(stripHead(t.reasoning).replace(/^CONFIG:.*$/m,''))}</div><pre>${esc(JSON.stringify({goodput:t.goodput,chat:t.chat,documents:t.documents,problem:t.problem},null,1))}</pre></details></div>`).join('');
 }
 
 function draw(){
@@ -383,7 +390,9 @@ function tick(ts){
 function toggle(){ if(S.t>=S.T) { S.t=0; S.shown=-1; } S.playing=!S.playing; S.last=null; $('play').textContent=S.playing?'❚❚':'▶'; if(S.playing) requestAnimationFrame(tick); }
 $('play').onclick=toggle;
 $('scrub').oninput=e=>{ S.t=S.T*e.target.value/1000; S.shown=-1; draw(); };
-$('lane').onchange=e=>{ S.lane=e.target.value; S.shown=-1; draw(); };
+$('lane').onchange=e=>{ S.lane=e.target.value; S.shown=-1; S._feedKey=null; fillSelects(); draw(); };
+$('mainSel').onchange=e=>{ S.main=e.target.value; if(S.lane===S.main) S.lane=sideKeys().find(k=>k!==S.main); S.shown=-1; S._feedKey=null; $('feed').innerHTML=''; fillSelects(); draw(); };
+$('allRuns').onchange=()=>{ fillSelects(); S.shown=-1; draw(); };
 $('showAll').onchange=()=>{ S.shown=-1; drawFeed(); };
 document.addEventListener('keydown',e=>{ if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.target.type!=='range') return;
   if(e.code==='Space'){ e.preventDefault(); toggle(); }

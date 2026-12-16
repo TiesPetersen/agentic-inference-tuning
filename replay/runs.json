@@ -3,12 +3,14 @@
   "id": "adapt",
   "short": "1 · Adapt",
   "title": "Experiment 1: adapting to the traffic",
-  "story": "Busy chat in the morning, long documents from minute 6. Everyone starts in the chat settings (16 slots of 2,048 tokens). Goodput: agent 84%, if-then rules 42%, fixed chat settings 42%, fixed document settings 28%.",
+  "story": "Busy chat in the morning, long documents from minute 6. Everyone starts in the chat settings (16 slots of 2,048 tokens). Goodput: agent 84%, if-then rules 42%, fixed chat settings 42%, fixed document settings 28%. The agent ran 3 times: 84% every time.",
   "sides": {
-   "agent": "Agent",
+   "agent": "Agent, run 1",
    "rules": "If-then rules",
    "fchat": "Fixed: chat settings (16 × 2048)",
-   "fdocs": "Fixed: document settings (6 × 8192)"
+   "fdocs": "Fixed: document settings (6 × 8192)",
+   "agent2": "Agent, run 2",
+   "agent3": "Agent, run 3"
   },
   "main": "agent",
   "lane": "rules",
@@ -16,25 +18,31 @@
    "agent": "d1",
    "rules": "b-rules",
    "fchat": "b-fixed16x2048",
-   "fdocs": "b-fixed6x8192"
+   "fdocs": "b-fixed6x8192",
+   "agent2": "d1b",
+   "agent3": "d1c"
   }
  },
  {
   "id": "crash",
   "short": "2 · Crash",
   "title": "Experiment 2: recovering from a crash",
-  "story": "Everyone starts at 8 slots of 8,192 tokens. Long documents push the server out of GPU memory. The agent reads the error and halves the KV cache memory: 11 failed requests, none after its fix. The rules roll back to the same settings and crash again (47 failed). Fixed settings: 56 failed.",
+  "story": "Everyone starts at 8 slots of 8,192 tokens. Long documents push the server out of GPU memory. The agent reads the error and halves the KV cache memory: 11 failed requests, none after its fix. The rules roll back to the same settings and crash again (47 failed). Fixed settings: 56 failed. Over 3 agent runs the crash came at a different time (5:05, 9:12, and at the end of the day); the agent always crashed once and then was stable (11, 32 and 28 failed requests).",
   "sides": {
-   "agent": "Agent",
+   "agent": "Agent, run 1 (crash at 5:05)",
    "rules": "If-then rules",
-   "fixed": "Fixed settings (8 × 8192)"
+   "fixed": "Fixed settings (8 × 8192)",
+   "agent2": "Agent, run 2 (crash at the end of the day)",
+   "agent3": "Agent, run 3 (crash at 9:12)"
   },
   "main": "agent",
   "lane": "fixed",
   "runs": {
    "agent": "p2v4-agent-a",
    "rules": "p2v4-rules",
-   "fixed": "p2v4-fixed"
+   "fixed": "p2v4-fixed",
+   "agent2": "p2v4-agent-b",
+   "agent3": "p2v4-agent-c"
   }
  },
  {
@@ -42,34 +50,40 @@
   "short": "3 · Tries",
   "title": "Experiment 3: finding good settings in fewer tries",
   "mode": "tries",
-  "story": "Offline tuning: each try tests one config on the same 2.5-minute traffic sample. The agent reaches 81% in 3 tries (its first guess, 74%, already matches Optuna's best). Optuna reaches 74% in 20 tries.",
+  "story": "Offline tuning: each try tests one config on the same 2.5-minute traffic sample. The agent reaches 81% in 3 tries (its first guess, 74%, already matches Optuna's best). Optuna reaches 74% in 20 tries. Second runs: the agent took the same path (81% at try 3); Optuna with another seed reached 80% at try 19.",
   "sides": {
-   "agent": "Agent (5 tries)",
-   "optuna": "Optuna (20 tries)"
+   "agent": "Agent, run 1 (5 tries)",
+   "optuna": "Optuna, run 1 (20 tries)",
+   "agent2": "Agent, run 2 (5 tries)",
+   "optuna2": "Optuna, run 2 (20 tries, other seed)"
   },
   "main": "agent",
   "lane": "optuna",
   "runs": {
    "agent": "p4v3-agent-a",
-   "optuna": "p4v3-optuna"
+   "optuna": "p4v3-optuna",
+   "agent2": "p4v3-agent-b",
+   "optuna2": "p4v3-optuna-b"
   }
  },
  {
   "id": "learn",
   "short": "4 · Learn",
   "title": "Experiment 4: learning from earlier days",
-  "story": "The same day, four times: busy chat, a quiet minute, then long documents (two at 7:00 and 7:10). On day 1 the agent reacts after two documents are rejected (76%). From day 2 it reads its own notes and switches in the quiet minute, before the documents arrive (84%, no rejected documents).",
+  "story": "The same day, four times: busy chat, a quiet minute, then long documents (two at 7:00 and 7:10). On day 1 the agent reacts after two documents are rejected (76%). From day 2 it reads its own notes and switches in the quiet minute, before the documents arrive (84%, no rejected documents). Days 2, 3 and 4 all switch in the quiet minute.",
   "sides": {
    "d2": "Agent, day 2 (with notes)",
    "d1": "Agent, day 1 (no notes)",
-   "d4": "Agent, day 4 (with notes)"
+   "d4": "Agent, day 4 (with notes)",
+   "d3": "Agent, day 3 (with notes)"
   },
   "main": "d2",
   "lane": "d1",
   "runs": {
    "d2": "m2",
    "d1": "m1",
-   "d4": "m4"
+   "d4": "m4",
+   "d3": "m3"
   }
  }
 ]
