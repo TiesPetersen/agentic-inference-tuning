@@ -199,17 +199,15 @@ def drain(timeout: float = 120) -> float:
 def restart(run_dir: Path, state: dict, config: dict) -> tuple[str | None, dict]:
     """Stop the server and start it with config. The run clock stops meanwhile (see clock.py)."""
     info = {}
-    timed = clock.read(run_dir) is not None
-    if timed:
-        clock.hold(run_dir, True)  # new requests wait, and their wait counts
-        info["drain_s"] = drain()
-        clock.pause(run_dir)  # the boot itself is free (blue-green)
+    # The boot is free (blue-green): the clock stops. There is no drain: requests cut off
+    # by the stop are sent again to the new server (client.py retries), and the time they
+    # already waited counts. So a restart neither clears a backlog for free nor holds traffic.
+    timed = clock.pause(run_dir)
     stop_server(state["pid"])
     state["pid"] = start_server(config, run_dir)
     problem = check_server()
     if timed:
         info["paused_s"] = round(clock.resume(run_dir), 1)
-        clock.hold(run_dir, False)
     return problem, info
 
 def apply(run_dir: Path, changes: dict, reason: str) -> dict:

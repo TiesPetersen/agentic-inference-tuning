@@ -3,11 +3,11 @@
 Assumption (said out loud in the talk): in production a new server boots next to
 the old one (blue-green), so the boot itself costs nothing. On one Mac Mini a boot
 is real downtime, so the controller pauses the clock while the server stops, starts
-and is checked. Finishing the work already on the old server is NOT free: before
-the pause, the controller holds new traffic and drains the server while the clock
-runs. Held requests count their wait in their latency (traffic.py adds it), so a
-restart with a long queue costs time, as it would in production. Every side (agent,
-rule script, Optuna) gets the same rule.
+and is checked. There is no drain: requests cut off by the stop are retried on the
+new server (client.py), and their time spent waiting before the stop still counts
+(traffic.py removes only the paused seconds). So a restart neither gives free time to
+clear a backlog nor holds traffic back. Every side (agent, rule script, Optuna) gets
+the same rule.
 
 State in runs/<run>/clock.json: {"started": wall time of minute 0,
 "paused_total": seconds paused so far, "paused_since": wall time or null}.

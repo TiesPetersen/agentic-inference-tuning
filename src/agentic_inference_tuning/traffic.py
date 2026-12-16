@@ -117,6 +117,13 @@ async def replay(schedule: list[dict], base_url: str, run_dir: Path) -> None:
             async def one(item: dict) -> None:
                 t = clock.now(run_dir)
                 r = await send(client, base_url, item["question"])
+                # Seconds the clock stood still during this request (a server boot) do not count.
+                frozen = r["latency"] - (clock.now(run_dir) - t)
+                if frozen > 0.5:
+                    for k in ("ttft", "latency"):
+                        if r.get(k) is not None:
+                            r[k] = round(max(0.0, r[k] - frozen), 3)
+                    r["frozen"] = round(frozen, 3)
                 # Time held back during a restart drain counts as waiting time for the user.
                 wait = max(0.0, t - item["at"])
                 if wait > 0.5:
