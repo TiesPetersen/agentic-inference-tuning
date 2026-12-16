@@ -23,6 +23,7 @@ class Phase:
     long_per_min: float = 0  # chat with a long shared prompt, per minute
     exact: bool = False      # same number of requests on every seed; only the times are random
     long_docs: bool = False  # documents of about 7,000 tokens (data/needle-long.jsonl)
+    even: bool = False       # evenly spaced arrivals (one every 60/per_min seconds), no randomness
 
 
 DAY = [
@@ -57,6 +58,9 @@ SCENARIOS = {
     "p1v3-docfirst": [Phase("documents", 6, 0, 1, exact=True, long_docs=True),
                       Phase("chat", 6, 36, 0, exact=True)],
     # Proof 4 v3: a fixed 2.5-minute sample of a steady mixed day, replayed for every try.
+    # Proof 1 / notes v5: the day starts in the chat config; long documents arrive evenly.
+    "p1v5": [Phase("chat", 6, 36, 0, exact=True),
+             Phase("documents", 6, 0, 1, exact=True, long_docs=True, even=True)],
     "sample": [Phase("mixed", 2.5, 16, 1.6, exact=True)],
 }
 
@@ -83,7 +87,10 @@ def build_schedule(phases: list[Phase], scale: float, seed: int) -> list[dict]:
                               ("longchat", phase.long_per_min)):
             if per_min <= 0:
                 continue
-            if phase.exact:
+            if phase.even:
+                n = round(per_min * length / 60)
+                times = [phase_start + (i + 0.5) * length / n for i in range(n)]
+            elif phase.exact:
                 times = sorted(phase_start + rng.uniform(0, length)
                                for _ in range(round(per_min * length / 60)))
             else:

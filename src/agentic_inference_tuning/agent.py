@@ -55,14 +55,16 @@ Your only tool is this script (run it with Bash):
       the server log.
 
 How changes work:
-- A change restarts the server. In production a second server takes the traffic during a
-  restart, so here the day's clock stops while the server restarts: new requests wait,
-  and requests in progress finish first. A restart therefore costs almost nothing.
+- A change restarts the server. In production a second server boots next to the old one,
+  so here the day's clock stops while the new server boots. Requests that were running or
+  waiting on the old server are sent again to the new one, and the time they already
+  waited still counts. So the boot is free, but work in progress is lost.
 - The controller tests a new config with one request and rolls back by itself if it fails.
   A config can still fail later under real load. Watch errors, and read the log.
 - After a change, wait until enough requests have finished before you judge it.
 
-You are woken up about every minute. Each time: look, think, then act or wait.
+You are woken up about every minute, and at once when requests fail (an alert).
+Each time: look, think, then act or wait.
 Keep it short. Explain your reasoning in plain words, as for a colleague who reads along.
 Your final reply of each wake-up starts with one line that starts with HEADLINE: and says
 in at most 12 plain words what you found and what you did (for example
@@ -89,10 +91,10 @@ def notes_of(run: str) -> list[str]:
 
 def run_turn(run: str, turn: int, minutes: float, notes: list[str], model: str,
              workdir: str, log, messages: list[str] = (), yesterday: list[str] = (),
-             day: int = 0, day_minutes: float = 0) -> str:
+             day: int = 0, day_minutes: float = 0, alert: str = "") -> str:
     """One wake-up of the agent. Returns its final text."""
     earlier = "\n".join(notes[-5:]) or "(none, this is your first turn)"
-    prompt = f"Wake-up {turn}, minute {minutes:.1f} of the day."
+    prompt = alert + f"Wake-up {turn}, minute {minutes:.1f} of the day."
     if day_minutes:
         prompt += f" A day lasts {day_minutes:g} minutes."
     if day:
@@ -152,6 +154,14 @@ def run_turn(run: str, turn: int, minutes: float, notes: list[str], model: str,
     return final
 
 
+def failures(run_dir: Path) -> int:
+    """Number of finished requests with an error so far (for the alert wake-up)."""
+    path = run_dir / "requests.jsonl"
+    if not path.exists():
+        return 0
+    return sum(1 for line in path.open() if '"error": null' not in line)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -195,19 +205,32 @@ def main() -> None:
     workdir = tempfile.mkdtemp(prefix="agent-")  # empty folder: nothing to read
     notes: list[str] = []
     turn = 0
+    seen_failures, last_wake, next_wake = 0, 0.0, args.interval
 
     with (run_dir / "agent.jsonl").open("a") as log:
         while traffic.poll() is None:
-            while clock.now(run_dir) < (turn + 1) * args.interval and traffic.poll() is None:
+            alert = 0
+            while traffic.poll() is None:
+                if clock.now(run_dir) >= next_wake:
+                    break
+                failed = failures(run_dir)
+                if failed > seen_failures and clock.now(run_dir) - last_wake >= 10:
+                    alert = failed - seen_failures  # wake at once on failed requests
+                    break
                 time.sleep(0.5)  # wait on the run clock, which stops during restarts
             if traffic.poll() is not None:
                 break
+            seen_failures = failures(run_dir)
             turn += 1
             minutes = clock.now(run_dir) / 60
-            print(f"[{minutes:5.1f} min] wake-up {turn}")
+            print(f"[{minutes:5.1f} min] wake-up {turn}" + (f" (alert: {alert} failed)" if alert else ""))
             messages = [f"[minute {m:g}] {text}" for m, text in planned if minutes >= m]
             final = run_turn(args.run, turn, minutes, notes, args.model, workdir, log,
-                             messages, yesterday, args.day, day_minutes)
+                             messages, yesterday, args.day, day_minutes,
+                             f"ALERT: {alert} request(s) failed since your last look. "
+                             if alert else "")
+            last_wake = clock.now(run_dir)
+            next_wake = last_wake + args.interval
             note = next((line for line in reversed(final.splitlines())
                          if line.startswith("NOTE:")), final[-300:])
             notes.append(f"[{minutes:.1f} min] {note}")
