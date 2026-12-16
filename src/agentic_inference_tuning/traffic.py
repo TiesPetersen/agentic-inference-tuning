@@ -117,7 +117,14 @@ async def replay(schedule: list[dict], base_url: str, run_dir: Path) -> None:
             async def one(item: dict) -> None:
                 t = clock.now(run_dir)
                 r = await send(client, base_url, item["question"])
-                r.update(phase=item["phase"], scheduled=item["at"], t=round(t, 3))
+                # Time held back during a restart drain counts as waiting time for the user.
+                wait = max(0.0, t - item["at"])
+                if wait > 0.5:
+                    for k in ("ttft", "latency"):
+                        if r.get(k) is not None:
+                            r[k] = round(r[k] + wait, 3)
+                r.update(phase=item["phase"], scheduled=item["at"], t=round(item["at"], 3),
+                         wait=round(wait, 3))
                 out.write(json.dumps(r) + "\n")
                 out.flush()  # the agent reads this file while the run is going
                 status = f"ERROR {r['error'][:60]}" if r["error"] else f"correct={r['correct']}"
@@ -128,7 +135,7 @@ async def replay(schedule: list[dict], base_url: str, run_dir: Path) -> None:
             for item in schedule:
                 while True:
                     delay = item["at"] - clock.now(run_dir)
-                    if delay <= 0 and not clock.paused(run_dir):
+                    if delay <= 0 and not clock.paused(run_dir) and not clock.held(run_dir):
                         break
                     await asyncio.sleep(min(max(delay, 0.05), 0.5))
                 tasks.append(asyncio.create_task(one(item)))

@@ -1,11 +1,13 @@
 """The run clock: it stops while the server restarts.
 
-Assumption (said out loud in the talk): in production a second server takes the
-traffic while one restarts (blue-green), so a restart costs almost nothing. On one
-Mac Mini a restart is real downtime. To model the production case, the controller
-pauses the clock: the traffic waits, requests in progress may finish first (drain),
-the server restarts, and the clock goes on. Every side (agent, rule script, Optuna)
-gets the same rule.
+Assumption (said out loud in the talk): in production a new server boots next to
+the old one (blue-green), so the boot itself costs nothing. On one Mac Mini a boot
+is real downtime, so the controller pauses the clock while the server stops, starts
+and is checked. Finishing the work already on the old server is NOT free: before
+the pause, the controller holds new traffic and drains the server while the clock
+runs. Held requests count their wait in their latency (traffic.py adds it), so a
+restart with a long queue costs time, as it would in production. Every side (agent,
+rule script, Optuna) gets the same rule.
 
 State in runs/<run>/clock.json: {"started": wall time of minute 0,
 "paused_total": seconds paused so far, "paused_since": wall time or null}.
@@ -45,6 +47,20 @@ def now(run_dir: Path) -> float:
     if state["paused_since"] is not None:
         paused += time.time() - state["paused_since"]
     return time.time() - state["started"] - paused
+
+
+def hold(run_dir: Path, on: bool) -> None:
+    """Hold new traffic (clock keeps running) or let it go again."""
+    state = read(run_dir)
+    if state is None:
+        return
+    state["held"] = on
+    _write(run_dir, state)
+
+
+def held(run_dir: Path) -> bool:
+    state = read(run_dir)
+    return bool(state and state.get("held"))
 
 
 def paused(run_dir: Path) -> bool:
