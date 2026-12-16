@@ -38,6 +38,23 @@
   }
  },
  {
+  "id": "tries",
+  "short": "3 · Tries",
+  "title": "Experiment 3: finding good settings in fewer tries",
+  "mode": "tries",
+  "story": "Offline tuning: each try tests one config on the same 2.5-minute traffic sample. The agent reaches 81% in 3 tries (its first guess, 74%, already matches Optuna's best). Optuna reaches 74% in 20 tries.",
+  "sides": {
+   "agent": "Agent (5 tries)",
+   "optuna": "Optuna (20 tries)"
+  },
+  "main": "agent",
+  "lane": "optuna",
+  "runs": {
+   "agent": "p4v3-agent-a",
+   "optuna": "p4v3-optuna"
+  }
+ },
+ {
   "id": "learn",
   "short": "4 · Learn",
   "title": "Experiment 4: learning from earlier days",
