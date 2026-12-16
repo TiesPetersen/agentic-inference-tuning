@@ -20,6 +20,24 @@
   }
  },
  {
+  "id": "crash",
+  "short": "2 · Crash",
+  "title": "Experiment 2: recovering from a crash",
+  "story": "Everyone starts at 8 slots of 8,192 tokens. Long documents push the server out of GPU memory. The agent reads the error and halves the KV cache memory: 11 failed requests, none after its fix. The rules roll back to the same settings and crash again (47 failed). Fixed settings: 56 failed.",
+  "sides": {
+   "agent": "Agent",
+   "rules": "If-then rules",
+   "fixed": "Fixed settings (8 × 8192)"
+  },
+  "main": "agent",
+  "lane": "fixed",
+  "runs": {
+   "agent": "p2v4-agent-a",
+   "rules": "p2v4-rules",
+   "fixed": "p2v4-fixed"
+  }
+ },
+ {
   "id": "learn",
   "short": "4 · Learn",
   "title": "Experiment 4: learning from earlier days",
