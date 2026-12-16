@@ -116,7 +116,11 @@ async def replay(schedule: list[dict], base_url: str, run_dir: Path) -> None:
 
             async def one(item: dict) -> None:
                 t = clock.now(run_dir)
-                r = await send(client, base_url, item["question"])
+                async def gate() -> None:
+                    while clock.paused(run_dir):
+                        await asyncio.sleep(0.2)
+
+                r = await send(client, base_url, item["question"], gate)
                 # Seconds the clock stood still during this request (a server boot) do not count.
                 frozen = r["latency"] - (clock.now(run_dir) - t)
                 if frozen > 0.5:

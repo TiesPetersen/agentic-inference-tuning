@@ -66,7 +66,7 @@ async def _attempt(client: httpx.AsyncClient, base_url: str, payload: dict, t0: 
     return out
 
 
-async def send(client: httpx.AsyncClient, base_url: str, question: dict) -> dict:
+async def send(client: httpx.AsyncClient, base_url: str, question: dict, gate=None) -> dict:
     """Send one question with streaming. Return a record with timings and correctness.
 
     Like a gateway, it retries while the server restarts (up to RETRY_SECONDS).
@@ -87,12 +87,17 @@ async def send(client: httpx.AsyncClient, base_url: str, question: dict) -> dict
     record = {"id": question["id"], "kind": kind, "start": time.time()}
     t0 = time.perf_counter()
     retries = 0
+    gated = 0.0  # seconds spent waiting at the gate do not use up the retry time
     while True:
         out = await _attempt(client, base_url, payload, t0)
-        if not out["retry"] or time.perf_counter() - t0 > RETRY_SECONDS:
+        if not out["retry"] or time.perf_counter() - t0 - gated > RETRY_SECONDS:
             break
         retries += 1
         await asyncio.sleep(0.5)
+        if gate is not None:  # wait while the run clock is paused (server boot)
+            g0 = time.perf_counter()
+            await gate()
+            gated += time.perf_counter() - g0
 
     end = time.perf_counter()
     text = "".join(out["parts"])
