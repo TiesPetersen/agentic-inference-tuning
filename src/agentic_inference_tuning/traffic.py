@@ -66,6 +66,12 @@ SCENARIOS = {
     "notes": [Phase("chat", 6, 36, 0, exact=True),
               Phase("documents", 6, 0, 1, exact=True, long_docs=True,
                     doc_at=(15, 25, 90, 150, 210, 270))],
+    # Notes v2: chat, then a quiet minute (lunch), then a batch of two long documents at 7:00
+    # and 7:10, then one per minute. An agent that remembers can switch in the quiet minute.
+    "notes2": [Phase("chat", 6, 36, 0, exact=True),
+               Phase("quiet", 1, 0, 0),
+               Phase("documents", 5, 0, 1, exact=True, long_docs=True,
+                     doc_at=(0, 10, 60, 120, 180, 240))],
     "sample": [Phase("mixed", 2.5, 16, 1.6, exact=True)],
 }
 
