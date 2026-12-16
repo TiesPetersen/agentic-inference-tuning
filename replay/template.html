@@ -362,15 +362,18 @@ function drawFeed(){
 
 // ---------- proof 4: tries ----------
 function drawTries(){
-  const svg=$('triesChart'); svg.innerHTML=''; const H=260, N=S.T/60; svg.setAttribute('viewBox',`0 0 ${W} ${H+24}`);
+  const svg=$('triesChart'); svg.innerHTML=''; const H=260, N=S.T/60, nS=chartSides().length, rowY=i=>H+14+i*18, AX=H+14+nS*18+6; svg.setAttribute('viewBox',`0 0 ${W} ${AX+8}`);
   const xt=k=>PADL+(W-PADL-PADR)*(k-0.5)/N, ys=v=>H-6-(H-20)*v;
   const shown=Math.floor(S.t/60+1e-6);
-  for(let k=1;k<=N;k++){ el('line',{x1:xt(k),x2:xt(k),y1:0,y2:H,stroke:'var(--line)'},svg); const t=el('text',{x:xt(k),y:H+15,'text-anchor':'middle'},svg); t.textContent= k===1?'try 1':k; }
+  for(let k=1;k<=N;k++){ el('line',{x1:xt(k),x2:xt(k),y1:0,y2:H,stroke:'var(--line)'},svg); const t=el('text',{x:xt(k),y:AX,'text-anchor':'middle'},svg); t.textContent= k===1?'try 1':k; }
+  chartSides().forEach((side,i)=>{ const t=el('text',{x:PADL-6,y:rowY(i)+4,'text-anchor':'end',style:`fill:${color(side)}`},svg); t.textContent=S.cmp.sides[side].split(' (')[0]+': did not start'; });
   [0,0.25,0.5,0.75,1].forEach(v=>{ el('line',{x1:PADL,x2:W-PADR,y1:ys(v),y2:ys(v),stroke:'var(--line)'},svg); const t=el('text',{x:PADL-6,y:ys(v)+4,'text-anchor':'end'},svg); t.textContent=Math.round(v*100)+'%'; });
-  chartSides().forEach(side => {
+  chartSides().forEach((side,si) => {
     const tr=D(side).tries.slice(0,shown); let best=0; const pts=[];
     tr.forEach(t=>{ best=Math.max(best,t.score); pts.push([t.try,best]);
-      const c=el('circle',{cx:xt(t.try),cy:ys(t.score),r:5,fill:t.started?color(side):'none',stroke:color(side),'stroke-width':1.5,'fill-opacity':0.45},svg);
+      const x=xt(t.try), y=rowY(si);
+      const c= t.started ? el('circle',{cx:x,cy:ys(t.score),r:5,fill:color(side),stroke:color(side),'stroke-width':1.5,'fill-opacity':0.45},svg)
+        : el('path',{d:`M${x-5} ${y-5}l10 10M${x+5} ${y-5}l-10 10`,stroke:color(side),'stroke-width':2.4,'stroke-linecap':'round'},svg);
       el('title',{},c).textContent=`${S.cmp.sides[side]}, try ${t.try}: ${Math.round(t.score*100)}%\n${cfg(t.config)}`+(t.started?'':`\ndid not start: ${t.problem||''}`); });
     if(pts.length){ el('polyline',{points:pts.map(([k,v])=>`${xt(k)},${ys(v)}`).join(' '),fill:'none',stroke:color(side),'stroke-width':side===S.main?3.2:2.4},svg);
       const t=el('text',{x:xt(pts.at(-1)[0])+8,y:ys(pts.at(-1)[1])+4,style:`fill:${color(side)};font-weight:600`},svg); t.textContent=Math.round(pts.at(-1)[1]*100)+'%'; }
