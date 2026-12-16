@@ -1,7 +1,40 @@
 [
- {"id":"adapt","short":"1 · Adapt","title":"Experiment 1: adapting to the traffic",
-  "story":"Busy chat in the morning, long documents from minute 6. Everyone starts in the chat settings (16 slots of 2,048 tokens). Goodput: agent 84%, if-then rules 42%, fixed chat settings 42%, fixed document settings 28%.",
-  "sides":{"agent":"Agent","rules":"If-then rules","fchat":"Fixed: chat settings (16 × 2048)","fdocs":"Fixed: document settings (6 × 8192)"},
-  "main":"agent","lane":"rules",
-  "runs":{"agent":"d1","rules":"b-rules","fchat":"b-fixed16x2048","fdocs":"b-fixed6x8192"}}
+ {
+  "id": "adapt",
+  "short": "1 · Adapt",
+  "title": "Experiment 1: adapting to the traffic",
+  "story": "Busy chat in the morning, long documents from minute 6. Everyone starts in the chat settings (16 slots of 2,048 tokens). Goodput: agent 84%, if-then rules 42%, fixed chat settings 42%, fixed document settings 28%.",
+  "sides": {
+   "agent": "Agent",
+   "rules": "If-then rules",
+   "fchat": "Fixed: chat settings (16 × 2048)",
+   "fdocs": "Fixed: document settings (6 × 8192)"
+  },
+  "main": "agent",
+  "lane": "rules",
+  "runs": {
+   "agent": "d1",
+   "rules": "b-rules",
+   "fchat": "b-fixed16x2048",
+   "fdocs": "b-fixed6x8192"
+  }
+ },
+ {
+  "id": "learn",
+  "short": "4 · Learn",
+  "title": "Experiment 4: learning from earlier days",
+  "story": "The same day, four times: busy chat, a quiet minute, then long documents (two at 7:00 and 7:10). On day 1 the agent reacts after two documents are rejected (76%). From day 2 it reads its own notes and switches in the quiet minute, before the documents arrive (84%, no rejected documents).",
+  "sides": {
+   "d2": "Agent, day 2 (with notes)",
+   "d1": "Agent, day 1 (no notes)",
+   "d4": "Agent, day 4 (with notes)"
+  },
+  "main": "d2",
+  "lane": "d1",
+  "runs": {
+   "d2": "m2",
+   "d1": "m1",
+   "d4": "m4"
+  }
+ }
 ]
