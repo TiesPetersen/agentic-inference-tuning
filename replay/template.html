@@ -67,6 +67,8 @@ th{font-weight:500;color:var(--ink2)}
     <button class="play" id="play" aria-label="Play">▶</button>
     <span id="clock">0:00</span>
     <select id="speed" aria-label="Replay speed">
+      <option value="0.5">1 min = 0.5 s</option>
+      <option value="1">1 min = 1 s</option>
       <option value="2">1 min = 2 s</option>
       <option value="5" selected>1 min = 5 s</option>
       <option value="10">1 min = 10 s</option>
@@ -114,7 +116,7 @@ const DATA = ALL.cmps, SLO = ALL.slo;
 const PALETTE = ['#f47230','#257de0','#888780','#6a4ce2','#1baa8a'];
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
-let S = {cmp: DATA[0], main: null, t: 0, T: 600, playing: false, last: null, shown: -1};
+let S = {cmp: DATA[0], main: null, g: 0, G: 600, follow: true, t: 0, T: 600, playing: false, last: null, shown: -1};
 
 function sideKeys(){ return Object.keys(S.cmp.sides); }
 const OTHER = ['#7b4fe0','#13a08f','#c9a227','#b5487a'];
@@ -139,6 +141,10 @@ function diff(a,b){
 function el(tag, attrs, parent){ const e=document.createElementNS(NS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); if(parent) parent.appendChild(e); return e; }
 function D(side){ return S.cmp.data[side]; }
 function isTries(){ return S.cmp.mode==='tries'; }
+function isSeq(){ return !!S.cmp.sequential; }
+function dayIdx(){ return Math.min(sideKeys().length-1, Math.floor(S.g/S.T)); }
+function tt(side){ return isSeq() ? Math.max(0,Math.min(S.T, S.g - sideKeys().indexOf(side)*S.T)) : S.t; }
+function syncT(){ if(isSeq()){ const i=dayIdx(); S.t=Math.max(0,Math.min(S.T,S.g-i*S.T)); if(S.follow){ const k=sideKeys()[i]; if(S.main!==k){ S.main=k; S._feedKey=null; S.shown=-1; $('feed').innerHTML=''; fillSelects(); } } } else S.t=S.g; }
 
 function setup(){
   const cmp=$('cmp'); cmp.innerHTML='';
@@ -153,7 +159,7 @@ function setup(){
     S.T=Math.ceil(T/60)*60;
     sideKeys().forEach(k => { D(k)._gp = gpSeries(D(k)); });
   }
-  S.t=Math.min(S.t,S.T);
+  S.G = isSeq()? S.T*sideKeys().length : S.T; S.g=Math.min(S.g,S.G); syncT();
   $('iconLegend').innerHTML = legendHtml();
   S.shown=-1; $('feed').innerHTML='';
   draw();
@@ -161,10 +167,10 @@ function setup(){
 function fillSelects(){
   const opts=(sel,skip)=>{ sel.innerHTML=''; sideKeys().filter(k=>k!==skip).forEach(k=>{ const o=document.createElement('option'); o.value=k; o.textContent=S.cmp.sides[k]; sel.appendChild(o); }); };
   const ag=agentSides(); $('feedPick').innerHTML = ag.length>1 ? ag.map(k=>`<button data-k="${k}" class="${k===S.main?'on':''}">${esc(S.cmp.sides[k].replace(/^Agent, /,'').split(' (')[0])}</button>`).join('') : '';
-  $('feedPick').querySelectorAll('button').forEach(b=>b.onclick=()=>{ S.main=b.dataset.k; S.shown=-1; S._feedKey=null; $('feed').innerHTML=''; fillSelects(); draw(); });
+  $('feedPick').querySelectorAll('button').forEach(b=>b.onclick=()=>{ S.follow=false; S.main=b.dataset.k; S.shown=-1; S._feedKey=null; $('feed').innerHTML=''; fillSelects(); draw(); });
   $('sideLegend').innerHTML = $('triesLegend').innerHTML = chartSides().map(k=>`<span><span class="sw" style="background:${color(k)}"></span>${esc(S.cmp.sides[k])}</span>`).join('');
 }
-function choose(c){ S.cmp=c; S.main=null; S.t=0; S.playing=false; $('play').textContent='▶'; setup(); }
+function choose(c){ S.cmp=c; S.main=null; S.t=0; S.g=0; S.follow=true; S.playing=false; $('play').textContent='▶'; setup(); }
 function legendHtml(){
   const c=(f,s)=>`<svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="${f}" stroke="${s||f}"/></svg>`;
   const q=(f,s)=>`<svg width="11" height="11"><rect x="1" y="1" width="9" height="9" fill="${f}" stroke="${s||f}"/></svg>`;
@@ -201,16 +207,16 @@ function drawLanes(){
   });
   axis(svg,top,sides.length*LH);
   sides.forEach((side,i) => {
-    const r=D(side), y0=top+i*LH;
+    const r=D(side), y0=top+i*LH, T=tt(side);
     el('line',{x1:PADL,x2:W-PADR,y1:y0+LH-2,y2:y0+LH-2,stroke:'var(--line2)'},svg);
     el('rect',{x:0,y:y0+8,width:5,height:LH-20,fill:color(side),rx:2},svg);
     const nameLines=[]; let cur='';
     S.cmp.sides[side].split(' (')[0].split(' ').forEach(w=>{ if((cur+w).length>17 && cur){ nameLines.push(cur.trim()); cur=''; } cur+=w+' '; }); if(cur) nameLines.push(cur.trim());
     nameLines.forEach((ln,j)=>{ const n=el('text',{x:12,y:y0+20+j*15,style:'font-size:13px;font-weight:600;fill:var(--ink)'},svg); n.textContent=ln; });
-    wrapText(svg, cfg(currentConfig(r)), 12, y0+36+(nameLines.length-1)*15, 132, 'var(--ink3)');
+    wrapText(svg, cfg(currentConfig(r,T)), 12, y0+36+(nameLines.length-1)*15, 132, 'var(--ink3)');
     r.requests.forEach((q,k) => {
-      if(q[0]>S.t) return;
-      const done=q[1]<=S.t, x=xs(q[0]), doc=q[2]==='doc';
+      if(q[0]>T) return;
+      const done=q[1]<=T, x=xs(q[0]), doc=q[2]==='doc';
       const y= doc ? y0+LH-18 : y0+12+((k*37)%5)*9;
       let m;
       if(done && q[3]==='failed'){
@@ -224,17 +230,18 @@ function drawLanes(){
       el('title',{},m).textContent=`${doc?'Document':'Chat'} at ${fmt(q[0])}: ${what}`+(done&&q[4]!=null?` · first word ${q[4].toFixed(1)} s · done ${q[5].toFixed(1)} s`:'');
     });
     r.changes.forEach(c => {
-      if(c.t>S.t || c.reason==='start of the day' || c.reason==='fixed baseline') return;
+      if(c.t>T || c.reason==='start of the day' || c.reason==='fixed baseline') return;
       const x=xs(c.t), bad=['failed','rejected'].includes(c.action);
       const p=el('path',{d:`M${x-7} ${y0+1}h14l-7 10z`,fill: bad?'var(--ink3)':'var(--ink)'},svg);
       el('title',{},p).textContent=`${fmt(c.t)} ${verb(c.action)}: ${diff(c.before,c.config)}`+(c.reason?`\n${c.reason}`:'')+(c.problem?`\nproblem: ${c.problem}`:'');
     });
-    crashes(r).forEach(t => { if(t>S.t) return; const x=xs(t);
+    crashes(r).forEach(t => { if(t>T) return; const x=xs(t);
       const g=el('g',{},svg);
       el('line',{x1:x,x2:x,y1:y0+2,y2:y0+LH-4,stroke:'var(--bad)','stroke-width':2.5,'stroke-dasharray':'4 3'},g);
             el('title',{},g).textContent=`${fmt(t)} the server ran out of GPU memory and crashed`; });
   });
-  playhead(svg,H-18);
+  if(isSeq()) sides.forEach((side,i)=>{ const T=tt(side); if(T>0 && T<S.T){ const x=xs(T), y0=top+i*LH; el('line',{x1:x,x2:x,y1:y0,y2:y0+LH-2,stroke:'var(--accent)','stroke-width':2},svg); } });
+  else playhead(svg,H-18);
 }
 function verb(a){ return ({applied:'change applied',failed:'new settings did not start (out of memory)',auto_rollback:'harness went back to the last working settings',rollback:'rolled back',rejected:'harness refused the change'})[a]||a; }
 function crashes(r){
@@ -248,9 +255,9 @@ function wrapText(svg,text,x,y,w,fill){
   words.forEach(wd => { if((line+wd).length*5.6>w && line) t(); line+=wd+' '; }); if(line) t();
 }
 function phaseName(n){ return ({chat:'Busy chat',documents:'Long documents','chat+documents':'Chat + long documents',steady:'Steady mix',mixed:'Mixed'})[n]||n; }
-function currentConfig(r){
+function currentConfig(r,T){
   let c=null;
-  for(const e of r.changes){ if(e.t>S.t) break; if(['applied','rollback','auto_rollback'].includes(e.action) && e.config) c=e.config; }
+  for(const e of r.changes){ if(e.t>T) break; if(['applied','rollback','auto_rollback'].includes(e.action) && e.config) c=e.config; }
   return c || {slots:4,context_per_slot:8192,batch:2048,ubatch:512,kv_cache:'f16',draft_model:'none'};
 }
 
@@ -281,11 +288,11 @@ function drawLines(id, kind, H){
   const labels=[];
   order.forEach((side,i) => {
     const main = side===S.main, dash = main?'':['', '6 4','2 3','8 3 2 3'][i%4];
-    const pts=upto(curves[side],S.t);
+    const pts=upto(curves[side],tt(side));
     if(pts.length) el('polyline',{points:pts.map(([t,v])=>`${xs(t).toFixed(1)},${ys(v).toFixed(1)}`).join(' '),fill:'none',stroke:color(side),'stroke-width':main?3:2,'stroke-linejoin':'round','stroke-dasharray':dash},svg);
-    const v=valueAt(curves[side],S.t); if(v!=null) labels.push([ys(v),Math.round(v)+(kind==='gp'?'%':''),color(side)]);
+    const v=valueAt(curves[side],tt(side)); if(v!=null && tt(side)>0) labels.push([ys(v),Math.round(v)+(kind==='gp'?'%':''),color(side),xs(tt(side))]);
   });
-  labels.sort((a,b)=>a[0]-b[0]); let last=-99; labels.forEach(l=>{ const y=Math.max(l[0]+4,last+12); last=y; const t=el('text',{x:xs(S.t)+6,y,style:`fill:${l[2]};font-weight:600`},svg); t.textContent=l[1]; });
+  labels.sort((a,b)=>a[0]-b[0]); let last=-99; labels.forEach(l=>{ const y=Math.max(l[0]+4,last+12); last=y; const t=el('text',{x:(isSeq()?l[3]:xs(S.t))+6,y,style:`fill:${l[2]};font-weight:600`},svg); t.textContent=l[1]; });
   const lab=el('text',{x:12,y:H/2,style:'font-size:12px'},svg); lab.textContent = kind==='gp'?'goodput':'requests';
   playhead(svg,H);
 }
@@ -293,10 +300,9 @@ function niceMax(v){ const p=Math.pow(10,Math.floor(Math.log10(v))); for(const m
 
 function drawBoard(){
   const b=$('board'); b.innerHTML='';
-  const done=S.t>=S.T-1;
   chartSides().forEach(side => {
-    const r=D(side), g=r.goodput, fin=r.requests.filter(q=>q[1]<=S.t);
-    const fails=fin.filter(q=>q[3]==='failed').length, now=valueAt(r._gp,S.t);
+    const T=tt(side), done=T>=S.T-1, r=D(side), g=r.goodput, fin=r.requests.filter(q=>q[1]<=T);
+    const fails=fin.filter(q=>q[3]==='failed').length, now=valueAt(r._gp,T);
     const pc=v=>v==null?'–':Math.round(100*v)+'%';
     const html=`<div class="v">${done? pc(g.score) : (now==null?'…':Math.round(now)+'%')}</div><div class="s">goodput ${done?'(final)':'so far'}</div>`+
       (done?`<div class="s">chat ${pc(g.chat)} · documents ${pc(g.documents)}</div>`:'')+`<div class="s">failed ${fails}</div>`;
@@ -312,7 +318,7 @@ function feedItems(){
     if(type==='text'){ o.words.push([t,text]); const h=headline(text); if(h){ o.head=h; o.headT=t; } }
     else if(type==='call') o.calls.push([t,text,'']); else if(type==='result' && o.calls.length) o.calls.at(-1)[2]=text; });
   Object.values(turns).forEach(o => items.push({t:o.t, kind:'turn', o}));
-  sideKeys().forEach(side => { const r=D(side);
+  (isSeq()?[S.main]:sideKeys()).forEach(side => { const r=D(side);
     r.captions.forEach(([t,text]) => items.push({t, kind:'narrator', text, side}));
     r.changes.forEach(c => { if(['start of the day','fixed baseline'].includes(c.reason)) return; items.push({t:c.t, kind:'change', side, c}); });
   });
@@ -329,7 +335,7 @@ function itemHtml(it, open){
   if(it.kind==='narrator') return `<div class="item narrator"><div class="t">${fmt(it.t)} · ${who(it.side)} · what happened</div>${esc(it.text)}</div>`;
   if(it.kind==='change'){ const c=it.c;
     return `<div class="item change"><div class="t">${fmt(it.t)} · ${who(it.side)}</div><span class="sw" style="background:${color(it.side)}"></span> <b>${esc(verb(c.action)[0].toUpperCase()+verb(c.action).slice(1))}</b>: ${esc(diff(c.before,c.config))}${c.problem?`<div style="color:var(--bad);margin-top:2px">${esc(c.problem)}</div>`:''}${it.side!==S.main&&c.reason?`<div style="color:var(--ink2);margin-top:2px">${esc(c.reason)}</div>`:''}</div>`; }
-  const o=it.o, now=it.all?Infinity:S.t;
+  const o=it.o, now=it.all?Infinity:tt(S.main);
   const words=o.words.filter(w=>w[0]<=now), cs=o.calls.filter(c=>c[0]<=now);
   const head = o.head && o.headT<=now ? `<div class="hl">${esc(o.head)}</div>` : `<div class="hl" style="color:var(--ink3);font-weight:500">${cs.length?`looking at the server (${cs.length} tool call${cs.length>1?'s':''})…`:'waking up…'}</div>`;
   const calls=cs.map(([,c,r])=>`<pre>$ ${esc(c)}\n\n${esc(r)}</pre>`).join('');
@@ -340,8 +346,9 @@ function drawFeed(){
   const f=$('feed');
   $('feedTitle').textContent = agentSides().length>1 ? 'What the agent does on' : 'What the '+S.cmp.sides[S.main].split(' (')[0].toLowerCase()+' does';
   const items=feedItems(), all=false;
-  const vis = all ? items.length : items.filter(i=>i.t<=S.t).length;
-  const subs = all ? -1 : items.slice(0,vis).reduce((n,i)=>n+(i.kind==='turn'?i.o.words.filter(w=>w[0]<=S.t).length+i.o.calls.filter(c=>c[0]<=S.t).length:0),0);
+  const FT=tt(S.main);
+  const vis = all ? items.length : items.filter(i=>i.t<=FT).length;
+  const subs = all ? -1 : items.slice(0,vis).reduce((n,i)=>n+(i.kind==='turn'?i.o.words.filter(w=>w[0]<=FT).length+i.o.calls.filter(c=>c[0]<=FT).length:0),0);
   const key = vis*100000+subs;
   if(key===S.shown) return;
   const open=new Set([...f.querySelectorAll('details[open]')].map(d=>+d.dataset.turn));
@@ -382,26 +389,27 @@ function drawTries(){
 }
 
 function draw(){
-  $('clock').textContent= isTries()? `try ${Math.min(S.T/60,Math.floor(S.t/60+1e-6))}` : fmt(S.t);
-  $('scrub').value=Math.round(1000*S.t/S.T);
+  syncT();
+  $('clock').textContent= isTries()? `try ${Math.min(S.T/60,Math.floor(S.t/60+1e-6))}` : (isSeq()? `day ${dayIdx()+1} · ${fmt(S.t)}` : fmt(S.t));
+  $('scrub').value=Math.round(1000*S.g/S.G);
   if(isTries()){ drawTries(); return; }
   drawLanes(); drawLines('gp','gp',150); drawLines('fail','fail',80); drawBoard(); drawFeed();
 }
 function tick(ts){
   if(!S.playing) return;
-  if(S.last!==null){ const dt=(ts-S.last)/1000; S.t=Math.min(S.T, S.t + dt*60/(+$('speed').value)); }
+  if(S.last!==null){ const dt=(ts-S.last)/1000; S.g=Math.min(S.G, S.g + dt*60/(+$('speed').value)); }
   S.last=ts; draw();
-  if(S.t>=S.T){ S.playing=false; $('play').textContent='▶'; return; }
+  if(S.g>=S.G){ S.playing=false; $('play').textContent='▶'; return; }
   requestAnimationFrame(tick);
 }
-function toggle(){ if(S.t>=S.T) { S.t=0; S.shown=-1; } S.playing=!S.playing; S.last=null; $('play').textContent=S.playing?'❚❚':'▶'; if(S.playing) requestAnimationFrame(tick); }
+function toggle(){ if(S.g>=S.G) { S.g=0; S.follow=true; S.shown=-1; } S.playing=!S.playing; S.last=null; $('play').textContent=S.playing?'❚❚':'▶'; if(S.playing) requestAnimationFrame(tick); }
 $('play').onclick=toggle;
-$('scrub').oninput=e=>{ S.t=S.T*e.target.value/1000; S.shown=-1; draw(); };
+$('scrub').oninput=e=>{ S.g=S.G*e.target.value/1000; S.follow=true; S.shown=-1; draw(); };
 document.addEventListener('keydown',e=>{ if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.target.type!=='range') return;
   if(e.code==='Space'){ e.preventDefault(); toggle(); }
-  if(e.code==='ArrowRight'){ S.t=Math.min(S.T,S.t+(isTries()?60:15)); draw(); }
-  if(e.code==='ArrowLeft'){ S.t=Math.max(0,S.t-(isTries()?60:15)); S.shown=-1; draw(); } });
-['lanes','gp','fail'].forEach(id=>$(id).addEventListener('click',e=>{ const r=$(id).getBoundingClientRect(); const x=(e.clientX-r.left)*W/r.width; if(x<PADL) return; S.t=Math.max(0,Math.min(S.T,(x-PADL)/(W-PADL-PADR)*S.T)); S.shown=-1; draw(); }));
+  if(e.code==='ArrowRight'){ S.g=Math.min(S.G,S.g+(isTries()?60:15)); draw(); }
+  if(e.code==='ArrowLeft'){ S.g=Math.max(0,S.g-(isTries()?60:15)); S.shown=-1; draw(); } });
+['lanes','gp','fail'].forEach(id=>$(id).addEventListener('click',e=>{ const r=$(id).getBoundingClientRect(); const x=(e.clientX-r.left)*W/r.width; if(x<PADL) return; S.g=(isSeq()?dayIdx()*S.T:0)+Math.max(0,Math.min(S.T,(x-PADL)/(W-PADL-PADR)*S.T)); S.shown=-1; draw(); }));
 setup();
 </script>
 </body>

@@ -58,12 +58,13 @@
    "d3": "Agent, day 3 (with notes)",
    "d4": "Agent, day 4 (with notes)"
   },
-  "main": "d2",
+  "main": "d1",
   "runs": {
    "d1": "m1",
    "d2": "m2",
    "d3": "m3",
    "d4": "m4"
-  }
+  },
+  "sequential": true
  }
 ]
