@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent replay</title>
 <style>
-:root{--bg:#fafaf8;--card:#fff;--ink:#1a1a1a;--ink2:#5f5e5a;--ink3:#888780;--line:#e5e4df;--line2:#c9c8c2;--accent:#f47230;--good:#1f9e3a;--slow:#e8890c;--wrong:#9a9993;--bad:#dc3c3d;--chip:#f1efe8}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1e;--ink:#efefef;--ink2:#b4b2a9;--ink3:#888780;--line:#333331;--line2:#4a4a47;--chip:#2a2a28}}
+:root{color-scheme:light;--bg:#fafaf8;--card:#fff;--ink:#1a1a1a;--ink2:#5f5e5a;--ink3:#888780;--line:#e5e4df;--line2:#c9c8c2;--accent:#f47230;--good:#1f9e3a;--slow:#e8890c;--wrong:#9a9993;--bad:#dc3c3d;--chip:#f1efe8}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
 header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
@@ -105,8 +104,7 @@ th{font-weight:500;color:var(--ink2)}
   </section>
   <aside>
     <div class="card">
-      <div class="feedhead"><strong id="feedTitle">What the agent does</strong><span class="seg" id="feedPick"></span>
-        <label><input type="checkbox" id="showAll"> show whole run</label></div>
+      <div class="feedhead"><strong id="feedTitle">What the agent does</strong><span class="seg" id="feedPick"></span></div>
       <div id="feed"></div>
     </div>
   </aside>
@@ -150,7 +148,6 @@ function setup(){
   fillSelects();
   $('story').innerHTML = `<b>${esc(S.cmp.title)}.</b> ${esc(S.cmp.story)}`;
   $('timeline').style.display = isTries()?'none':''; $('triesView').style.display = isTries()?'':'none';
-  $('showAll').parentElement.style.display = isTries()?'none':'';
   if(isTries()){ S.T = Math.max(...sideKeys().map(k=>D(k).tries.length))*60; }
   else {
     let T=0; sideKeys().forEach(k => { const r=D(k); T=Math.max(T, r.phases.at(-1).end, ...r.requests.map(q=>q[1])); });
@@ -344,7 +341,7 @@ function itemHtml(it, open){
 function drawFeed(){
   const f=$('feed');
   $('feedTitle').textContent = agentSides().length>1 ? 'What the agent does on' : 'What the '+S.cmp.sides[S.main].split(' (')[0].toLowerCase()+' does';
-  const items=feedItems(), all=$('showAll').checked;
+  const items=feedItems(), all=false;
   const vis = all ? items.length : items.filter(i=>i.t<=S.t).length;
   const subs = all ? -1 : items.slice(0,vis).reduce((n,i)=>n+(i.kind==='turn'?i.o.words.filter(w=>w[0]<=S.t).length+i.o.calls.filter(c=>c[0]<=S.t).length:0),0);
   const key = vis*100000+subs;
@@ -402,7 +399,6 @@ function tick(ts){
 function toggle(){ if(S.t>=S.T) { S.t=0; S.shown=-1; } S.playing=!S.playing; S.last=null; $('play').textContent=S.playing?'❚❚':'▶'; if(S.playing) requestAnimationFrame(tick); }
 $('play').onclick=toggle;
 $('scrub').oninput=e=>{ S.t=S.T*e.target.value/1000; S.shown=-1; draw(); };
-$('showAll').onchange=()=>{ S.shown=-1; drawFeed(); };
 document.addEventListener('keydown',e=>{ if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.target.type!=='range') return;
   if(e.code==='Space'){ e.preventDefault(); toggle(); }
   if(e.code==='ArrowRight'){ S.t=Math.min(S.T,S.t+(isTries()?60:15)); draw(); }
