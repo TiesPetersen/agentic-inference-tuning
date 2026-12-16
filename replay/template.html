@@ -14,6 +14,7 @@ h1{font-size:17px;font-weight:600;margin:0 8px 0 0}
 .seg{display:flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
 .seg button{border:0;border-right:1px solid var(--line2);background:transparent;color:var(--ink2);padding:6px 11px;font:inherit;cursor:pointer}
 .seg button:last-child{border-right:0}
+#feedPick{margin:0 8px;font-size:12px}#feedPick:empty{display:none}#feedPick button{padding:3px 8px}
 .seg button.on{background:var(--ink);color:var(--bg)}
 .ctl{display:flex;align-items:center;gap:8px;color:var(--ink2)}
 .play{width:38px;height:32px;border-radius:8px;border:1px solid var(--line2);background:var(--card);color:var(--ink);font-size:15px;cursor:pointer}
@@ -63,9 +64,6 @@ th{font-weight:500;color:var(--ink2)}
 <header>
   <h1>Agent replay</h1>
   <div class="seg" id="cmp"></div>
-  <div class="ctl">Show: <select id="mainSel"></select></div>
-  <div class="ctl" id="laneCtl">Compare with: <select id="lane"></select></div>
-  <label class="ctl"><input type="checkbox" id="allRuns"> all runs in the charts</label>
   <div class="ctl">
     <button class="play" id="play" aria-label="Play">▶</button>
     <span id="clock">0:00</span>
@@ -107,7 +105,7 @@ th{font-weight:500;color:var(--ink2)}
   </section>
   <aside>
     <div class="card">
-      <div class="feedhead"><strong id="feedTitle">What the agent does</strong>
+      <div class="feedhead"><strong id="feedTitle">What the agent does</strong><span class="seg" id="feedPick"></span>
         <label><input type="checkbox" id="showAll"> show whole run</label></div>
       <div id="feed"></div>
     </div>
@@ -119,12 +117,13 @@ const DATA = ALL.cmps, SLO = ALL.slo;
 const PALETTE = ['#f47230','#257de0','#888780','#6a4ce2','#1baa8a'];
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
-let S = {cmp: DATA[0], main: null, lane: null, t: 0, T: 600, playing: false, last: null, shown: -1};
+let S = {cmp: DATA[0], main: null, t: 0, T: 600, playing: false, last: null, shown: -1};
 
 function sideKeys(){ return Object.keys(S.cmp.sides); }
 const OTHER = ['#888780','#6a4ce2','#1baa8a','#c9a227','#b5487a'];
-function color(side){ if(side===S.main) return PALETTE[0]; if(side===S.lane) return PALETTE[1]; const rest=sideKeys().filter(k=>k!==S.main&&k!==S.lane); return OTHER[rest.indexOf(side)%OTHER.length] || '#888'; }
-function chartSides(){ return $('allRuns').checked ? sideKeys() : [S.main,S.lane]; }
+function color(side){ if(side===S.cmp['main']) return PALETTE[0]; const rest=sideKeys().filter(k=>k!==S.cmp['main']); return [PALETTE[1],...OTHER][rest.indexOf(side)] || '#888'; }
+function chartSides(){ return sideKeys(); }
+function agentSides(){ return sideKeys().filter(k=> isTries() ? (D(k).tries||[]).some(t=>t.reasoning) : (D(k).log||[]).length); }
 function fmt(t){ t=Math.max(0,Math.round(t)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0'); }
 function esc(s){ return String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function md(s){ return esc(s).split(/\n{2,}/).map(p => '<p>'+p.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\n/g,'<br>')+'</p>').join(''); }
@@ -148,7 +147,6 @@ function setup(){
   const cmp=$('cmp'); cmp.innerHTML='';
   DATA.forEach(c => { const b=document.createElement('button'); b.textContent=c.short||c.title; b.title=c.title; b.onclick=()=>choose(c); if(c===S.cmp) b.className='on'; cmp.appendChild(b); });
   if(!S.main || !S.cmp.sides[S.main]) S.main=S.cmp["main"];
-  if(!S.lane || !S.cmp.sides[S.lane] || S.lane===S.main) S.lane=(S.cmp.lane!==S.main && S.cmp.lane) || sideKeys().find(k=>k!==S.main);
   fillSelects();
   $('story').innerHTML = `<b>${esc(S.cmp.title)}.</b> ${esc(S.cmp.story)}`;
   $('timeline').style.display = isTries()?'none':''; $('triesView').style.display = isTries()?'':'none';
@@ -166,10 +164,11 @@ function setup(){
 }
 function fillSelects(){
   const opts=(sel,skip)=>{ sel.innerHTML=''; sideKeys().filter(k=>k!==skip).forEach(k=>{ const o=document.createElement('option'); o.value=k; o.textContent=S.cmp.sides[k]; sel.appendChild(o); }); };
-  opts($('mainSel'),null); $('mainSel').value=S.main; opts($('lane'),S.main); $('lane').value=S.lane;
+  const ag=agentSides(); $('feedPick').innerHTML = ag.length>1 ? ag.map(k=>`<button data-k="${k}" class="${k===S.main?'on':''}">${esc(S.cmp.sides[k].replace(/^Agent, /,'').split(' (')[0])}</button>`).join('') : '';
+  $('feedPick').querySelectorAll('button').forEach(b=>b.onclick=()=>{ S.main=b.dataset.k; S.shown=-1; S._feedKey=null; $('feed').innerHTML=''; fillSelects(); draw(); });
   $('sideLegend').innerHTML = $('triesLegend').innerHTML = chartSides().map(k=>`<span><span class="sw" style="background:${color(k)}"></span>${esc(S.cmp.sides[k])}</span>`).join('');
 }
-function choose(c){ S.cmp=c; S.main=null; S.lane=null; S.t=0; S.playing=false; $('play').textContent='▶'; setup(); }
+function choose(c){ S.cmp=c; S.main=null; S.t=0; S.playing=false; $('play').textContent='▶'; setup(); }
 function legendHtml(){
   const c=(f,s)=>`<svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="${f}" stroke="${s||f}"/></svg>`;
   const q=(f,s)=>`<svg width="11" height="11"><rect x="1" y="1" width="9" height="9" fill="${f}" stroke="${s||f}"/></svg>`;
@@ -180,7 +179,8 @@ function legendHtml(){
     `<span>${c('var(--wrong)')}${q('var(--wrong)')} wrong answer</span>`+
     `<span>${x} failed or rejected</span>`+
     `<span>${c('none','var(--ink3)')}${q('none','var(--ink3)')} still running</span>`+
-    `<span><svg width="12" height="10"><path d="M1 1h10L6 9z" fill="var(--ink)"/></svg> config change (hover: what changed)</span>`;
+    `<span><svg width="12" height="10"><path d="M1 1h10L6 9z" fill="var(--ink)"/></svg> config change (hover: what changed)</span>`+
+    `<span><svg width="12" height="12"><line x1="6" x2="6" y1="0" y2="12" stroke="var(--bad)" stroke-width="2.5" stroke-dasharray="4 3"/></svg> server crashed (out of GPU memory)</span>`;
 }
 
 const W=900, PADL=150, PADR=40;
@@ -197,7 +197,7 @@ const STATUS_FILL={good:'var(--good)',slow:'var(--slow)',wrong:'var(--wrong)'};
 
 function drawLanes(){
   const svg=$('lanes'); svg.innerHTML='';
-  const sides=[S.main,S.lane], LH=82, top=24, H=top+sides.length*LH+18;
+  const sides=sideKeys(), LH=sides.length>3?70:82, top=24, H=top+sides.length*LH+18;
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
   D(S.main).phases.forEach((p,i) => {
     el('rect',{x:xs(p.start),y:0,width:xs(p.end)-xs(p.start),height:18,fill: i%2?'var(--chip)':'var(--line)',rx:3},svg);
@@ -231,10 +231,20 @@ function drawLanes(){
       const p=el('path',{d:`M${x-7} ${y0+1}h14l-7 10z`,fill: bad?'var(--ink3)':'var(--ink)'},svg);
       el('title',{},p).textContent=`${fmt(c.t)} ${verb(c.action)}: ${diff(c.before,c.config)}`+(c.reason?`\n${c.reason}`:'')+(c.problem?`\nproblem: ${c.problem}`:'');
     });
+    crashes(r).forEach(t => { if(t>S.t) return; const x=xs(t);
+      const g=el('g',{},svg);
+      el('line',{x1:x,x2:x,y1:y0+2,y2:y0+LH-4,stroke:'var(--bad)','stroke-width':2.5,'stroke-dasharray':'4 3'},g);
+      el('rect',{x:x+3,y:y0+LH/2-9,width:84,height:14,rx:3,fill:'var(--card, #fff)',opacity:0.9},g); const lb=el('text',{x:x+6,y:y0+LH/2+2,style:'fill:var(--bad);font-weight:700;font-size:11px'},g); lb.textContent='server crashed';
+      el('title',{},g).textContent=`${fmt(t)} the server ran out of GPU memory and crashed`; });
   });
   playhead(svg,H-18);
 }
-function verb(a){ return ({applied:'change applied',failed:'change failed its start check',auto_rollback:'controller rolled back',rollback:'rolled back',rejected:'change refused'})[a]||a; }
+function verb(a){ return ({applied:'change applied',failed:'new settings did not start (out of memory)',auto_rollback:'harness went back to the last working settings',rollback:'rolled back',rejected:'harness refused the change'})[a]||a; }
+function crashes(r){
+  const restarts=r.changes.filter(c=>['applied','rollback','auto_rollback'].includes(c.action)).map(c=>c.t);
+  const fails=r.requests.filter(q=>q[3]==='failed' && /Compute error/.test(q[6]||'')).map(q=>q[1]).sort((a,b)=>a-b);
+  const out=[]; fails.forEach(t=>{ const lastRestart=Math.max(0,...restarts.filter(x=>x<=t)); if(!out.length || out.at(-1)<lastRestart) out.push(t); }); return out;
+}
 function wrapText(svg,text,x,y,w,fill){
   const words=text.split(' '); let line='', yy=y;
   const t=()=>{ const e=el('text',{x,y:yy,style:`fill:${fill}`},svg); e.textContent=line.trim(); yy+=13; line=''; };
@@ -298,14 +308,14 @@ function drawBoard(){
 }
 
 function feedItems(){
-  const key=S.cmp.id+'|'+S.main+'|'+S.lane; if(S._feedKey===key) return S._feed;
+  const key=S.cmp.id+'|'+S.main; if(S._feedKey===key) return S._feed;
   const items=[]; const main=D(S.main);
   const turns={};
   (main.log||[]).forEach(([t,turn,type,text]) => { (turns[turn] ||= {t, turn, words:[], calls:[], head:null, headT:null}); const o=turns[turn];
     if(type==='text'){ o.words.push([t,text]); const h=headline(text); if(h){ o.head=h; o.headT=t; } }
     else if(type==='call') o.calls.push([t,text,'']); else if(type==='result' && o.calls.length) o.calls.at(-1)[2]=text; });
   Object.values(turns).forEach(o => items.push({t:o.t, kind:'turn', o}));
-  [S.main, S.lane].forEach(side => { const r=D(side);
+  sideKeys().forEach(side => { const r=D(side);
     r.captions.forEach(([t,text]) => items.push({t, kind:'narrator', text, side}));
     r.changes.forEach(c => { if(['start of the day','fixed baseline'].includes(c.reason)) return; items.push({t:c.t, kind:'change', side, c}); });
   });
@@ -331,7 +341,7 @@ function itemHtml(it, open){
 }
 function drawFeed(){
   const f=$('feed');
-  $('feedTitle').textContent = 'What the '+S.cmp.sides[S.main].toLowerCase()+' does';
+  $('feedTitle').textContent = agentSides().length>1 ? 'What the agent does on' : 'What the '+S.cmp.sides[S.main].split(' (')[0].toLowerCase()+' does';
   const items=feedItems(), all=$('showAll').checked;
   const vis = all ? items.length : items.filter(i=>i.t<=S.t).length;
   const subs = all ? -1 : items.slice(0,vis).reduce((n,i)=>n+(i.kind==='turn'?i.o.words.filter(w=>w[0]<=S.t).length+i.o.calls.filter(c=>c[0]<=S.t).length:0),0);
@@ -365,7 +375,7 @@ function drawTries(){
   chartSides().forEach(side=>{ const tr=D(side).tries, sh=tr.slice(0,shown); const best=Math.max(0,...sh.map(t=>t.score)); const fails=sh.filter(t=>!t.started).length;
     const final=Math.max(...tr.map(t=>t.score)); const reach=tr.find(t=>t.score>=0.95*final);
     b.insertAdjacentHTML('beforeend',`<div class="tile"><div class="n"><span class="sw" style="background:${color(side)}"></span>${esc(S.cmp.sides[side])}</div><div class="v">${Math.round(best*100)}%</div><div class="s">best goodput after ${sh.length} tries</div><div class="s">configs that did not start: ${fails}</div>${shown>=tr.length&&reach?`<div class="s">within 5% of its best at try ${reach.try}</div>`:''}</div>`); });
-  const other=S.lane;
+  const other=sideKeys().find(k=>k!==S.main);
   $('otherCap').textContent=S.cmp.sides[other]+': every try';
   $('otherTries').innerHTML=`<table><tr><th>try</th><th>config</th><th>goodput</th></tr>${D(other).tries.slice(0,shown).map(t=>`<tr><td>${t.try}</td><td style="text-align:left">${esc(cfg(t.config))}${t.started?'':' <span style="color:var(--bad)">(did not start)</span>'}</td><td>${Math.round(t.score*100)}%</td></tr>`).join('')}</table>`;
   const f=$('feed'); $('feedTitle').textContent='What the '+S.cmp.sides[S.main].toLowerCase()+' does';
@@ -390,9 +400,6 @@ function tick(ts){
 function toggle(){ if(S.t>=S.T) { S.t=0; S.shown=-1; } S.playing=!S.playing; S.last=null; $('play').textContent=S.playing?'❚❚':'▶'; if(S.playing) requestAnimationFrame(tick); }
 $('play').onclick=toggle;
 $('scrub').oninput=e=>{ S.t=S.T*e.target.value/1000; S.shown=-1; draw(); };
-$('lane').onchange=e=>{ S.lane=e.target.value; S.shown=-1; S._feedKey=null; fillSelects(); draw(); };
-$('mainSel').onchange=e=>{ S.main=e.target.value; if(S.lane===S.main) S.lane=sideKeys().find(k=>k!==S.main); S.shown=-1; S._feedKey=null; $('feed').innerHTML=''; fillSelects(); draw(); };
-$('allRuns').onchange=()=>{ fillSelects(); S.shown=-1; draw(); };
 $('showAll').onchange=()=>{ S.shown=-1; drawFeed(); };
 document.addEventListener('keydown',e=>{ if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.target.type!=='range') return;
   if(e.code==='Space'){ e.preventDefault(); toggle(); }
