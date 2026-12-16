@@ -14,7 +14,7 @@ h1{font-size:17px;font-weight:600;margin:0 8px 0 0}
 .seg{display:flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
 .seg button{border:0;border-right:1px solid var(--line2);background:transparent;color:var(--ink2);padding:6px 11px;font:inherit;cursor:pointer}
 .seg button:last-child{border-right:0}
-#feedPick{margin:0 8px;font-size:12px}#feedPick:empty{display:none}#feedPick button{padding:3px 8px}
+#feedPick{margin:0 8px;font-size:12px}#feedPick:empty{display:none}#feedPick button{padding:3px 8px;white-space:nowrap}.feedhead{flex-wrap:wrap;row-gap:6px}
 .seg button.on{background:var(--ink);color:var(--bg)}
 .ctl{display:flex;align-items:center;gap:8px;color:var(--ink2)}
 .play{width:38px;height:32px;border-radius:8px;border:1px solid var(--line2);background:var(--card);color:var(--ink);font-size:15px;cursor:pointer}
@@ -120,7 +120,7 @@ const NS = 'http://www.w3.org/2000/svg';
 let S = {cmp: DATA[0], main: null, t: 0, T: 600, playing: false, last: null, shown: -1};
 
 function sideKeys(){ return Object.keys(S.cmp.sides); }
-const OTHER = ['#888780','#6a4ce2','#1baa8a','#c9a227','#b5487a'];
+const OTHER = ['#7b4fe0','#13a08f','#c9a227','#b5487a'];
 function color(side){ if(side===S.cmp['main']) return PALETTE[0]; const rest=sideKeys().filter(k=>k!==S.cmp['main']); return [PALETTE[1],...OTHER][rest.indexOf(side)] || '#888'; }
 function chartSides(){ return sideKeys(); }
 function agentSides(){ return sideKeys().filter(k=> isTries() ? (D(k).tries||[]).some(t=>t.reasoning) : (D(k).log||[]).length); }
@@ -208,8 +208,10 @@ function drawLanes(){
     const r=D(side), y0=top+i*LH;
     el('line',{x1:PADL,x2:W-PADR,y1:y0+LH-2,y2:y0+LH-2,stroke:'var(--line2)'},svg);
     el('rect',{x:0,y:y0+8,width:5,height:LH-20,fill:color(side),rx:2},svg);
-    const n=el('text',{x:12,y:y0+20,style:'font-size:13px;font-weight:600;fill:var(--ink)'},svg); n.textContent=S.cmp.sides[side].split(' (')[0];
-    wrapText(svg, cfg(currentConfig(r)), 12, y0+36, 132, 'var(--ink3)');
+    const nameLines=[]; let cur='';
+    S.cmp.sides[side].split(' (')[0].split(' ').forEach(w=>{ if((cur+w).length>17 && cur){ nameLines.push(cur.trim()); cur=''; } cur+=w+' '; }); if(cur) nameLines.push(cur.trim());
+    nameLines.forEach((ln,j)=>{ const n=el('text',{x:12,y:y0+20+j*15,style:'font-size:13px;font-weight:600;fill:var(--ink)'},svg); n.textContent=ln; });
+    wrapText(svg, cfg(currentConfig(r)), 12, y0+36+(nameLines.length-1)*15, 132, 'var(--ink3)');
     r.requests.forEach((q,k) => {
       if(q[0]>S.t) return;
       const done=q[1]<=S.t, x=xs(q[0]), doc=q[2]==='doc';
