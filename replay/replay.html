@@ -80,12 +80,11 @@ th{font-weight:500;color:var(--ink2)}
 <main>
   <section id="timeline">
     <div class="card">
-      <div class="cap" id="laneCap">Every request at its arrival time. The icon fills in when the request finishes.</div>
       <svg id="lanes"></svg>
       <div class="legend" id="iconLegend"></div>
     </div>
     <div class="card" style="margin-top:12px">
-      <div class="cap" id="gpCap">Goodput so far: share of requests that are correct and fast enough (mean of chat and documents)</div>
+      <div class="cap" id="gpCap">Goodput so far</div>
       <svg id="gp"></svg>
       <div class="cap" style="margin-top:10px">Failed requests so far</div>
       <svg id="fail"></svg>
@@ -95,7 +94,7 @@ th{font-weight:500;color:var(--ink2)}
   </section>
   <section id="triesView" style="display:none">
     <div class="card">
-      <div class="cap">Best goodput found so far, after each try. Dots: the goodput of that try.</div>
+      <div class="cap">Best goodput so far</div>
       <svg id="triesChart"></svg>
       <div class="legend" id="triesLegend"></div>
     </div>
