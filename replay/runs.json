@@ -38,12 +38,12 @@
   "mode": "tries",
   "story": "Offline tuning: each try tests one config on the same 2.5-minute traffic sample. The agent reaches 81% at try 3. Optuna reaches 79% at try 12 and 80% at try 19.",
   "sides": {
-   "agent": "Agent",
+   "agent": "Agent (10 tries)",
    "optuna": "Optuna (20 tries)"
   },
   "main": "agent",
   "runs": {
-   "agent": "p4v3-agent-b",
+   "agent": "p4v3-agent-10",
    "optuna": "p4v3-optuna-b"
   }
  },
