@@ -232,8 +232,7 @@ function drawLanes(){
     crashes(r).forEach(t => { if(t>S.t) return; const x=xs(t);
       const g=el('g',{},svg);
       el('line',{x1:x,x2:x,y1:y0+2,y2:y0+LH-4,stroke:'var(--bad)','stroke-width':2.5,'stroke-dasharray':'4 3'},g);
-      el('rect',{x:x+3,y:y0+LH/2-9,width:84,height:14,rx:3,fill:'var(--card, #fff)',opacity:0.9},g); const lb=el('text',{x:x+6,y:y0+LH/2+2,style:'fill:var(--bad);font-weight:700;font-size:11px'},g); lb.textContent='server crashed';
-      el('title',{},g).textContent=`${fmt(t)} the server ran out of GPU memory and crashed`; });
+            el('title',{},g).textContent=`${fmt(t)} the server ran out of GPU memory and crashed`; });
   });
   playhead(svg,H-18);
 }
