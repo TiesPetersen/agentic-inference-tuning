@@ -146,7 +146,7 @@ function setup(){
   DATA.forEach(c => { const b=document.createElement('button'); b.textContent=c.short||c.title; b.title=c.title; b.onclick=()=>choose(c); if(c===S.cmp) b.className='on'; cmp.appendChild(b); });
   if(!S.main || !S.cmp.sides[S.main]) S.main=S.cmp["main"];
   fillSelects();
-  $('story').innerHTML = `<b>${esc(S.cmp.title)}.</b> ${esc(S.cmp.story)}`;
+  $('story').innerHTML = `<b>${esc(S.cmp.title)}</b>`;
   $('timeline').style.display = isTries()?'none':''; $('triesView').style.display = isTries()?'':'none';
   if(isTries()){ S.T = Math.max(...sideKeys().map(k=>D(k).tries.length))*60; }
   else {
