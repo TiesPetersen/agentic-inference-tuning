@@ -133,7 +133,7 @@ function cfg(c){
 function diff(a,b){
   if(!b) return '';
   if(!a) return cfg(b);
-  const out=Object.keys(KN).filter(k=>a[k]!==b[k]).map(k=>`${KN[k]} ${a[k]} → ${b[k]}`);
+  const out=Object.keys(KN).filter(k=>b[k]!==undefined && a[k]!==b[k]).map(k=>`${KN[k]} ${a[k]} → ${b[k]}`);
   return out.length? out.join(', ') : 'no change';
 }
 function el(tag, attrs, parent){ const e=document.createElementNS(NS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); if(parent) parent.appendChild(e); return e; }
