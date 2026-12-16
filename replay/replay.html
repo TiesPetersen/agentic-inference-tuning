@@ -170,13 +170,13 @@ function legendHtml(){
   const q=(f,s)=>`<svg width="11" height="11"><rect x="1" y="1" width="9" height="9" fill="${f}" stroke="${s||f}"/></svg>`;
   const x=`<svg width="11" height="11"><path d="M2 2l7 7M9 2l-7 7" stroke="var(--bad)" stroke-width="2.2"/></svg>`;
   return `<span>${c('var(--ink2)')} chat</span><span>${q('var(--ink2)')} document</span>`+
-    `<span>${c('var(--good)')}${q('var(--good)')} good: correct and fast (chat first word ≤ ${SLO.chat} s, document done ≤ ${SLO.doc} s)</span>`+
+    `<span>${c('var(--good)')}${q('var(--good)')} good: correct and fast</span>`+
     `<span>${c('var(--slow)')}${q('var(--slow)')} correct but too slow</span>`+
     `<span>${c('var(--wrong)')}${q('var(--wrong)')} wrong answer</span>`+
     `<span>${x} failed or rejected</span>`+
     `<span>${c('none','var(--ink3)')}${q('none','var(--ink3)')} still running</span>`+
-    `<span><svg width="12" height="10"><path d="M1 1h10L6 9z" fill="var(--ink)"/></svg> config change (hover: what changed)</span>`+
-    `<span><svg width="12" height="12"><line x1="6" x2="6" y1="0" y2="12" stroke="var(--bad)" stroke-width="2.5" stroke-dasharray="4 3"/></svg> server crashed (out of GPU memory)</span>`;
+    `<span><svg width="12" height="10"><path d="M1 1h10L6 9z" fill="var(--ink)"/></svg> config change</span>`+
+    `<span><svg width="12" height="12"><line x1="6" x2="6" y1="0" y2="12" stroke="var(--bad)" stroke-width="2.5" stroke-dasharray="4 3"/></svg> server crashed</span>`;
 }
 
 const W=900, PADL=150, PADR=40;
